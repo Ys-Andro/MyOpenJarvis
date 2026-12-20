@@ -84,9 +84,10 @@ class AiProviderClientRegistry(
         settings: GenerationSettings,
         customBaseUrl: String? = null,
         imageBase64: String? = null,
-        imageMimeType: String? = null
+        imageMimeType: String? = null,
+        onResolvedModelId: ((String) -> Unit)? = null
     ): Flow<String> {
-        return clientFor(model.provider).streamCompletion(
+        return clientFor(model.provider).streamCompletionWithMetadata(
             apiKey = apiKey,
             model = model,
             prompt = prompt,
@@ -94,7 +95,8 @@ class AiProviderClientRegistry(
             settings = settings,
             customBaseUrl = customBaseUrl,
             imageBase64 = imageBase64,
-            imageMimeType = imageMimeType
+            imageMimeType = imageMimeType,
+            onResolvedModelId = onResolvedModelId
         )
     }
 }

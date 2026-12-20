@@ -173,6 +173,9 @@ class MultiProviderRoutingInferenceTest {
         override suspend fun setFallbackEnabled(enabled: Boolean) {
             fallbackEnabledFlow.value = enabled
         }
+        // Legacy manual/paid routing suite — FREE-FIRST zero-cost enforcement is tested in FreeFirstOrchestrationTest
+        override fun getFreeFirstEnabled(): Flow<Boolean> = flowOf(false)
+        override fun getAutoSelectBestFreeModel(): Flow<Boolean> = flowOf(false)
         override fun getFallbackProviderOrder(): Flow<List<String>> = fallbackOrderFlow
         override suspend fun setFallbackProviderOrder(providerIds: List<String>) {
             fallbackOrderFlow.value = providerIds
@@ -358,7 +361,8 @@ class MultiProviderRoutingInferenceTest {
             "gemini-3.6-flash" to ModelProvider.GEMINI,
             "gpt-4.1" to ModelProvider.OPENAI,
             "claude-sonnet-5-5" to ModelProvider.ANTHROPIC,
-            "qwen/qwen3.6-27b" to ModelProvider.GROQ,
+            "qwen/qwen3.8-27b" to ModelProvider.GROQ,
+            "deepseek-flash" to ModelProvider.DEEPSEEK,
             "openrouter/auto" to ModelProvider.OPENROUTER,
             "nvidia/nemotron-3.5-super-vl-120b-a12b" to ModelProvider.NVIDIA
         )
@@ -519,10 +523,14 @@ class MultiProviderRoutingInferenceTest {
         val (output, states) = executeAndCollectStates(harness.repository, prompt = "Hola Jarvis")
 
         assertEquals("Respaldo exitoso desde OpenAI", output)
-        assertEquals(2, recordedRequests.size)
-        assertEquals("gemini", recordedRequests[0].providerSegment())
-        assertEquals("openai", recordedRequests[1].providerSegment())
-        assertEquals("gpt-4.1", JSONObject(recordedRequests[1].body).getString("model"))
+        // Gemini retries temporary 429 up to MAX_RETRY_ATTEMPTS (1 initial + 2 retries = 3), then falls back to OpenAI
+        val geminiAttempts = recordedRequests.count { it.providerSegment() == "gemini" }
+        val openAiAttempts = recordedRequests.count { it.providerSegment() == "openai" }
+        assertEquals(3, geminiAttempts)
+        assertEquals(1, openAiAttempts)
+        assertEquals(4, recordedRequests.size)
+        assertEquals("openai", recordedRequests.last().providerSegment())
+        assertEquals("gpt-4.1", JSONObject(recordedRequests.last().body).getString("model"))
         assertFalse(recordedRequests.any { it.providerSegment() == "nvidia" || it.providerSegment() == "anthropic" })
 
         assertTrue(harness.modelRouter.isProviderInCooldown(ModelProvider.GEMINI))

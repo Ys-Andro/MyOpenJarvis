@@ -10,15 +10,18 @@ import com.example.jarvisai.data.action.ActionRequest
 import com.example.jarvisai.data.action.ActionValidator
 import com.example.jarvisai.data.action.PermissionPolicy
 import com.example.jarvisai.data.agent.AgentOrchestrator
+import com.example.jarvisai.data.ai.ModelRouter
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.GenerationSettings
 import com.example.jarvisai.domain.model.InferenceState
 import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModalityRequirement
+import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
 import com.example.jarvisai.domain.model.Role
+import com.example.jarvisai.domain.model.SelectionProfile
 import com.example.jarvisai.domain.repository.IConversationRepository
 import com.example.jarvisai.domain.repository.IDocumentRepository
 import com.example.jarvisai.domain.repository.IInferenceRepository
@@ -58,6 +61,23 @@ class ChatViewModel(
     private var currentConversationId: String? = null
     private var generationJob: Job? = null
     private var messagesObservationJob: Job? = null
+    private val previewRouter by lazy {
+        ModelRouter(
+            settingsRepository = settingsRepository,
+            debugGeminiApiKeyProvider = {
+                if (BuildConfig.DEBUG) {
+                    try {
+                        val k = BuildConfig.GEMINI_API_KEY
+                        if (k.isNotBlank() && k != "DEFAULT_API_KEY") k.trim() else ""
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+            }
+        )
+    }
 
     init {
         observeInferenceState()
@@ -313,6 +333,24 @@ class ChatViewModel(
             }
         }
         viewModelScope.launch {
+            settingsRepository.getFreeFirstEnabled().collect { enabled ->
+                _uiState.update { it.copy(freeFirstEnabled = enabled) }
+                refreshFreeAlternatives()
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.getAutoSelectBestFreeModel().collect { enabled ->
+                _uiState.update { it.copy(autoSelectBestFreeModel = enabled) }
+                refreshFreeAlternatives()
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.getSelectionProfile().collect { profile ->
+                _uiState.update { it.copy(selectionProfile = profile) }
+                refreshFreeAlternatives()
+            }
+        }
+        viewModelScope.launch {
             combine(
                 settingsRepository.getSelectedGeminiModel(),
                 settingsRepository.getAllProviderApiKeys(),
@@ -341,7 +379,41 @@ class ChatViewModel(
                         isModelLoaded = snap.isReady
                     )
                 }
+                refreshFreeAlternatives()
             }
+        }
+    }
+
+    fun setFreeFirstEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFreeFirstEnabled(enabled)
+            refreshFreeAlternatives()
+        }
+    }
+
+    fun setAutoSelectBestFreeModel(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutoSelectBestFreeModel(enabled)
+            refreshFreeAlternatives()
+        }
+    }
+
+    fun setSelectionProfile(profile: SelectionProfile) {
+        viewModelScope.launch {
+            settingsRepository.setSelectionProfile(profile)
+            refreshFreeAlternatives()
+        }
+    }
+
+    fun refreshFreeAlternatives() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val ranked = previewRouter.getRankedFreeAlternatives(
+                prompt = state.inputPrompt,
+                hasImage = !state.attachedImageBase64.isNullOrBlank(),
+                profile = state.selectionProfile
+            )
+            _uiState.update { it.copy(freeAlternatives = ranked) }
         }
     }
 
@@ -391,24 +463,37 @@ class ChatViewModel(
                 return@launch
             }
             settingsRepository.updateSelectedGeminiModel(modelDef.id)
+            // Explicit manual selection disables auto-switching so the user's pick is honored
+            settingsRepository.setAutoSelectBestFreeModel(false)
+
             val providerKeys = _uiState.value.providerApiKeys
             val genKey = settingsRepository.getApiKey().first()
             val customEndpoint = settingsRepository.getCustomOpenAiEndpoint().first()
             val isReady = isProviderConfigured(modelDef.provider, providerKeys, genKey, customEndpoint)
+            val freeFirstOn = _uiState.value.freeFirstEnabled
+
+            val warningMsg = when {
+                freeFirstOn && modelDef.costTier != ModelCostTier.FREE ->
+                    "FREE-FIRST activo: '${modelDef.name}' (${modelDef.costTier.displayLabel}) será bloqueado antes de enviar solicitudes. Activa selección automática o desactiva FREE-FIRST si deseas usarlo."
+                !isReady ->
+                    if (modelDef.provider == ModelProvider.CUSTOM_OPENAI) {
+                        "Falta configurar la URL del servidor personalizado en Ajustes."
+                    } else {
+                        "Falta configurar la clave de ${modelDef.provider.displayName}. Puedes ingresarla en Ajustes."
+                    }
+                else -> null
+            }
+
             _uiState.update {
                 it.copy(
                     selectedModelId = modelDef.id,
+                    autoSelectBestFreeModel = false,
                     customOpenAiEndpoint = customEndpoint,
                     isModelLoaded = isReady,
-                    errorMessage = if (!isReady) {
-                        if (modelDef.provider == ModelProvider.CUSTOM_OPENAI) {
-                            "Falta configurar la URL del servidor personalizado en Ajustes."
-                        } else {
-                            "Falta configurar la clave de ${modelDef.provider.displayName}. Puedes ingresarla en Ajustes."
-                        }
-                    } else null
+                    errorMessage = warningMsg
                 )
             }
+            refreshFreeAlternatives()
         }
     }
 
@@ -506,6 +591,7 @@ class ChatViewModel(
                                 inferenceStatus = ChatInferenceStatus.Generating(state.tokensPerSecond),
                                 tokensPerSecond = state.tokensPerSecond,
                                 activeExecutionInfo = execInfo,
+                                lastExecutionInfo = execInfo ?: current.lastExecutionInfo,
                                 messageExecutionMap = updatedMap,
                                 fallbackNoticeBanner = if (execInfo?.isFallbackUsed == true) execInfo else current.fallbackNoticeBanner
                             )
@@ -522,6 +608,7 @@ class ChatViewModel(
                             current.copy(
                                 inferenceStatus = ChatInferenceStatus.Error(state.message),
                                 activeExecutionInfo = execInfo,
+                                lastExecutionInfo = execInfo ?: current.lastExecutionInfo,
                                 messageExecutionMap = updatedMap,
                                 errorMessage = state.message
                             )
@@ -605,34 +692,45 @@ class ChatViewModel(
             rawPrompt
         }
 
+        val autoFreeActive = _uiState.value.freeFirstEnabled && _uiState.value.autoSelectBestFreeModel
         val currentModel = CloudAiModel.findByIdOrNull(_uiState.value.selectedModelId, _uiState.value.discoveredModelsByProvider)
-        if (currentModel == null) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado en Jarvis. Selecciona un modelo válido."
-                )
-            }
-            return
-        }
-        if (!_uiState.value.isModelLoaded) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "Falta configurar las credenciales de ${currentModel.provider.displayName}. Ingrésalas en Ajustes o elige otro modelo configurado."
-                )
-            }
-            return
-        }
-        if (hasImage && !currentModel.supportsImages) {
-            val hasMultimodalFallback = _uiState.value.fallbackEnabled &&
-                hasConfiguredMultimodalFallback(excludedProvider = currentModel.provider)
-            if (!hasMultimodalFallback) {
+
+        if (!autoFreeActive) {
+            if (currentModel == null) {
                 _uiState.update {
                     it.copy(
-                        errorMessage = "El modelo ${currentModel.name} solo admite texto y no puede procesar imágenes. Selecciona un modelo multimodal o habilita un respaldo compatible."
+                        errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado en Jarvis. Selecciona un modelo válido."
                     )
                 }
                 return
             }
+            if (!_uiState.value.isModelLoaded) {
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Falta configurar las credenciales de ${currentModel.provider.displayName}. Ingrésalas en Ajustes o activa selección automática gratuita."
+                    )
+                }
+                return
+            }
+            if (hasImage && !currentModel.supportsImages) {
+                val hasMultimodalFallback = _uiState.value.fallbackEnabled &&
+                    hasConfiguredMultimodalFallback(excludedProvider = currentModel.provider)
+                if (!hasMultimodalFallback) {
+                    _uiState.update {
+                        it.copy(
+                            errorMessage = "El modelo ${currentModel.name} solo admite texto y no puede procesar imágenes. Selecciona un modelo multimodal o activa la selección automática."
+                        )
+                    }
+                    return
+                }
+            }
+        } else if (!_uiState.value.hasAnyReadyFreeModel()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "FREE-FIRST activo: configura al menos una clave gratuita (Gemini, OpenRouter, Groq o NVIDIA NIM) para comenzar. Ningún modelo de pago será utilizado."
+                )
+            }
+            return
         }
 
         val conversationId = currentConversationId ?: return
@@ -1010,18 +1108,26 @@ class ChatViewModel(
         val prompt = promptText.trim()
         if (prompt.isEmpty()) return
 
+        val autoFreeActive = _uiState.value.freeFirstEnabled && _uiState.value.autoSelectBestFreeModel
         val currentModel = CloudAiModel.findByIdOrNull(_uiState.value.selectedModelId, _uiState.value.discoveredModelsByProvider)
-        if (currentModel == null) {
-            _uiState.update {
-                it.copy(errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado.")
+        if (!autoFreeActive) {
+            if (currentModel == null) {
+                _uiState.update {
+                    it.copy(errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado.")
+                }
+                return
             }
-            return
-        }
-        if (!_uiState.value.isModelLoaded) {
+            if (!_uiState.value.isModelLoaded) {
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Falta la API Key de ${currentModel.provider.displayName}."
+                    )
+                }
+                return
+            }
+        } else if (!_uiState.value.hasAnyReadyFreeModel()) {
             _uiState.update {
-                it.copy(
-                    errorMessage = "Falta la API Key de ${currentModel.provider.displayName}."
-                )
+                it.copy(errorMessage = "FREE-FIRST activo: no hay claves gratuitas configuradas.")
             }
             return
         }
@@ -1169,7 +1275,9 @@ class ChatViewModel(
             ModelRegistry.bestFallbackModelForProvider(
                 provider = provider,
                 requiredModalities = requirement,
-                discoveredIds = discovered
+                discoveredIds = discovered,
+                freeOnly = state.freeFirstEnabled,
+                profile = SelectionProfile.VISION
             ) != null
         }
     }

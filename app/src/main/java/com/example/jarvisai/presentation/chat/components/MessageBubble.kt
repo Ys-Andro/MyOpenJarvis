@@ -50,11 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.Message
+import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.Role
 import com.example.jarvisai.ui.theme.JarvisAccentGold
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
 import com.example.jarvisai.ui.theme.JarvisAccentOrange
+import com.example.jarvisai.ui.theme.JarvisAccentRed
 import com.example.jarvisai.ui.theme.JarvisAssistantBubble
 import com.example.jarvisai.ui.theme.JarvisBorder
 import com.example.jarvisai.ui.theme.JarvisBorderGlow
@@ -216,7 +218,12 @@ fun MessageBubble(
                             )
                             Text(
                                 text = if (executionInfo != null) {
-                                    "${executionInfo.actualModelName} • ${executionInfo.actualProvider.displayName}"
+                                    val resolvedSuffix = if (!executionInfo.resolvedRouterModelId.isNullOrBlank()) {
+                                        " → ${executionInfo.resolvedRouterModelId}"
+                                    } else {
+                                        ""
+                                    }
+                                    "${executionInfo.actualModelName}$resolvedSuffix • ${executionInfo.actualProvider.displayName}"
                                 } else {
                                     "JARVIS NEURAL CORE"
                                 },
@@ -224,8 +231,30 @@ fun MessageBubble(
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp
+                                letterSpacing = 0.6.sp,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            if (executionInfo != null) {
+                                val costColor = when (executionInfo.costTier) {
+                                    ModelCostTier.FREE -> JarvisAccentGreen
+                                    ModelCostTier.PAID -> JarvisAccentRed
+                                    ModelCostTier.UNKNOWN -> JarvisAccentGold
+                                    ModelCostTier.UNAVAILABLE -> JarvisAccentOrange
+                                }
+                                Surface(
+                                    color = costColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = executionInfo.costTier.displayLabel,
+                                        color = costColor,
+                                        fontSize = 8.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                         }
 
                         if (executionInfo != null && executionInfo.isFallbackUsed) {

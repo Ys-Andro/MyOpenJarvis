@@ -122,4 +122,28 @@ class SettingsRepositoryImpl(
     override suspend fun updateDiscoveredModelsForProvider(providerId: String, models: List<String>) {
         appPreferences.updateDiscoveredModelsForProvider(providerId, models)
     }
+
+    override fun getFreeFirstEnabled(): Flow<Boolean> {
+        return appPreferences.freeFirstEnabled
+    }
+
+    override suspend fun setFreeFirstEnabled(enabled: Boolean) {
+        appPreferences.setFreeFirstEnabled(enabled)
+    }
+
+    override fun getAutoSelectBestFreeModel(): Flow<Boolean> {
+        return appPreferences.autoSelectBestFreeModel
+    }
+
+    override suspend fun setAutoSelectBestFreeModel(enabled: Boolean) {
+        appPreferences.setAutoSelectBestFreeModel(enabled)
+    }
+
+    override fun getSelectionProfile(): Flow<com.example.jarvisai.domain.model.SelectionProfile> {
+        return appPreferences.selectionProfile
+    }
+
+    override suspend fun setSelectionProfile(profile: com.example.jarvisai.domain.model.SelectionProfile) {
+        appPreferences.setSelectionProfile(profile)
+    }
 }

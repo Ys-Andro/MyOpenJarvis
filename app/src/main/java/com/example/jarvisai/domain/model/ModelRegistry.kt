@@ -44,6 +44,29 @@ object ModelRegistry {
             )
         ),
         CloudAiModel(
+            id = "gemini-helium",
+            provider = ModelProvider.GEMINI,
+            name = "Gemini Helium",
+            description = "Máxima capacidad gratuita verificada en Google AI Studio: multimodal, razonamiento, código y 1M contexto",
+            defaultContextLength = 1_048_576,
+            supportsVision = true,
+            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            modalities = ModelModalities(
+                supportsText = true,
+                supportsImages = true,
+                supportsAudio = true,
+                supportsVideo = true
+            ),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 65_536
+            ),
+            knownRestrictions = listOf("Gratis solo en proyectos AI Studio sin facturación activada.")
+        ),
+        CloudAiModel(
             id = "gemini-3.8-flash",
             provider = ModelProvider.GEMINI,
             name = "Gemini 3.8 Flash",
@@ -433,10 +456,10 @@ object ModelRegistry {
             knownRestrictions = listOf("Solo texto: no admite imágenes, audio ni vídeo.")
         ),
         CloudAiModel(
-            id = "qwen/qwen3.6-27b",
+            id = "qwen/qwen3.8-27b",
             provider = ModelProvider.GROQ,
-            name = "Qwen 3.6 27B (Groq)",
-            description = "Modelo Groq multimodal versátil para razonamiento e imágenes",
+            name = "Qwen 3.8 27B (Groq)",
+            description = "Modelo Groq multimodal actual (sucesor oficial de Qwen 3.6 27B) con soporte de texto e imágenes",
             defaultContextLength = 131_072,
             supportsVision = true,
             availabilityStatus = ModelAvailabilityStatus.ACTIVE,
@@ -448,16 +471,35 @@ object ModelRegistry {
                 supportsStructuredOutput = true,
                 maxOutputTokens = 16_384
             ),
-            knownRestrictions = listOf("Admite texto e imágenes; no admite audio ni vídeo.")
+            knownRestrictions = listOf("Admite texto e imágenes (hasta 3 por solicitud); no admite audio ni vídeo.")
+        ),
+        CloudAiModel(
+            id = "qwen/qwen3.6-27b",
+            provider = ModelProvider.GROQ,
+            name = "Qwen 3.6 27B (Groq Legado)",
+            description = "Modelo Groq retirado; migrar a Qwen 3.8 27B",
+            defaultContextLength = 131_072,
+            supportsVision = true,
+            availabilityStatus = ModelAvailabilityStatus.DEPRECATED,
+            modalities = ModelModalities(supportsText = true, supportsImages = true),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 16_384
+            ),
+            knownRestrictions = listOf("Retirado en Groq (septiembre 2026). Puede devolver error 400/404 model_decommissioned."),
+            replacementModelId = "qwen/qwen3.8-27b"
         ),
         CloudAiModel(
             id = "llama-3.1-8b-instant",
             provider = ModelProvider.GROQ,
-            name = "Llama 3.1 8B Instant (Groq)",
-            description = "Latencia mínima para respuestas cortas y comandos (solo texto)",
+            name = "Llama 3.1 8B Instant (Groq Legado)",
+            description = "Modelo Groq retirado; migrar a GPT-OSS 20B",
             defaultContextLength = 131_072,
             supportsVision = false,
-            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            availabilityStatus = ModelAvailabilityStatus.DEPRECATED,
             modalities = ModelModalities(supportsText = true, supportsImages = false),
             generationCapabilities = ModelGenerationCapabilities(
                 supportsStreaming = true,
@@ -466,7 +508,8 @@ object ModelRegistry {
                 supportsStructuredOutput = true,
                 maxOutputTokens = 8_192
             ),
-            knownRestrictions = listOf("Solo texto: no admite imágenes.")
+            knownRestrictions = listOf("Retirado en Groq (agosto 2026). Solo texto; puede devolver model_decommissioned."),
+            replacementModelId = "openai/gpt-oss-20b"
         ),
 
         // ==========================================
@@ -488,17 +531,17 @@ object ModelRegistry {
                 supportsStructuredOutput = true,
                 maxOutputTokens = 16_384
             ),
-            knownRestrictions = listOf("Solo texto: DeepSeek API no admite imágenes, audio ni vídeo.")
+            knownRestrictions = listOf("Solo texto: deepseek-v4-pro no admite imágenes, audio ni vídeo. Usa deepseek-flash para visión.")
         ),
         CloudAiModel(
             id = "deepseek-flash",
             provider = ModelProvider.DEEPSEEK,
             name = "DeepSeek Flash",
-            description = "Conversación ágil, análisis y asistencia de código en DeepSeek",
+            description = "Conversación ágil, análisis de código y visión nativa en DeepSeek (V4.1 Flash)",
             defaultContextLength = 128_000,
-            supportsVision = false,
+            supportsVision = true,
             availabilityStatus = ModelAvailabilityStatus.ACTIVE,
-            modalities = ModelModalities(supportsText = true, supportsImages = false),
+            modalities = ModelModalities(supportsText = true, supportsImages = true),
             generationCapabilities = ModelGenerationCapabilities(
                 supportsStreaming = true,
                 supportsToolCalling = true,
@@ -506,7 +549,7 @@ object ModelRegistry {
                 supportsStructuredOutput = true,
                 maxOutputTokens = 8_192
             ),
-            knownRestrictions = listOf("Solo texto: no admite imágenes.")
+            knownRestrictions = listOf("Admite texto e imágenes (JPEG, PNG, GIF, WebP); no admite audio ni vídeo.")
         ),
         CloudAiModel(
             id = "deepseek-chat",
@@ -550,6 +593,78 @@ object ModelRegistry {
         // ==========================================
         // OpenRouter
         // ==========================================
+        CloudAiModel(
+            id = "openrouter/free",
+            provider = ModelProvider.OPENROUTER,
+            name = "OpenRouter Free (Router dinámico)",
+            description = "Selecciona automáticamente un modelo 100% gratuito compatible con la tarea y reporta el modelo real usado",
+            defaultContextLength = 256_000,
+            supportsVision = true,
+            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            modalities = ModelModalities(supportsText = true, supportsImages = true),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 16_384
+            ),
+            knownRestrictions = listOf("El modelo final varía según disponibilidad gratuita; Jarvis muestra el campo model real devuelto.")
+        ),
+        CloudAiModel(
+            id = "nvidia/nemotron-3-ultra-550b-a55b:free",
+            provider = ModelProvider.OPENROUTER,
+            name = "Nemotron 3 Ultra 550B (Free)",
+            description = "MoE frontera 550B gratuito en OpenRouter: razonamiento profundo, código, agentes y 1M contexto",
+            defaultContextLength = 1_048_576,
+            supportsVision = false,
+            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            modalities = ModelModalities(supportsText = true, supportsImages = false),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 16_384
+            ),
+            knownRestrictions = listOf("Solo texto: no admite imágenes, audio ni vídeo.")
+        ),
+        CloudAiModel(
+            id = "nvidia/nemotron-3.5-super-vl:free",
+            provider = ModelProvider.OPENROUTER,
+            name = "Nemotron 3.5 Super VL (Free)",
+            description = "Multimodal gratuito en OpenRouter: visión, capturas, documentos, código y 1M contexto",
+            defaultContextLength = 1_048_576,
+            supportsVision = true,
+            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            modalities = ModelModalities(supportsText = true, supportsImages = true),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 16_384
+            ),
+            knownRestrictions = listOf("Admite texto e imágenes; no admite audio ni vídeo.")
+        ),
+        CloudAiModel(
+            id = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            provider = ModelProvider.OPENROUTER,
+            name = "Nemotron 3 Nano Reasoning (Free)",
+            description = "Razonamiento ligero y rápido gratuito en OpenRouter con soporte de herramientas",
+            defaultContextLength = 262_144,
+            supportsVision = false,
+            availabilityStatus = ModelAvailabilityStatus.ACTIVE,
+            modalities = ModelModalities(supportsText = true, supportsImages = false),
+            generationCapabilities = ModelGenerationCapabilities(
+                supportsStreaming = true,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsStructuredOutput = true,
+                maxOutputTokens = 8_192
+            ),
+            knownRestrictions = listOf("Solo texto: no admite imágenes.")
+        ),
         CloudAiModel(
             id = "openrouter/auto",
             provider = ModelProvider.OPENROUTER,
@@ -697,9 +812,18 @@ object ModelRegistry {
             ),
             knownRestrictions = listOf("La compatibilidad multimodal depende del modelo cargado en tu servidor.")
         )
-    )
+    ).map(ModelMetadataCatalog::enrich)
 
     private val byIdMap: Map<String, CloudAiModel> = ALL_MODELS.associateBy { it.id }
+
+    /**
+     * Returns all active catalog models with confirmed zero-cost FREE access.
+     */
+    fun freeModels(profile: SelectionProfile = SelectionProfile.GENERAL): List<CloudAiModel> {
+        return ALL_MODELS
+            .filter { it.costTier == ModelCostTier.FREE && it.availabilityStatus != ModelAvailabilityStatus.DEPRECATED }
+            .sortedByDescending { it.capabilityScores.scoreFor(profile) }
+    }
 
     /**
      * Exact lookup by ID. Unknown IDs return `null` unless they are `custom/...` or
@@ -715,16 +839,18 @@ object ModelRegistry {
         byIdMap[normalized]?.let { return it }
 
         if (normalized.startsWith("custom/") || normalized == "custom-openai-fallback") {
-            return CloudAiModel(
-                id = normalized,
-                provider = ModelProvider.CUSTOM_OPENAI,
-                name = "Servidor Personalizado (${normalized.removePrefix("custom/")})",
-                description = "Modelo servido desde tu endpoint compatible con OpenAI",
-                defaultContextLength = 128_000,
-                supportsVision = true,
-                availabilityStatus = ModelAvailabilityStatus.DYNAMIC,
-                modalities = ModelModalities(supportsText = true, supportsImages = true),
-                knownRestrictions = listOf("La compatibilidad multimodal depende del servidor personalizado.")
+            return ModelMetadataCatalog.enrich(
+                CloudAiModel(
+                    id = normalized,
+                    provider = ModelProvider.CUSTOM_OPENAI,
+                    name = "Servidor Personalizado (${normalized.removePrefix("custom/")})",
+                    description = "Modelo servido desde tu endpoint compatible con OpenAI",
+                    defaultContextLength = 128_000,
+                    supportsVision = true,
+                    availabilityStatus = ModelAvailabilityStatus.DYNAMIC,
+                    modalities = ModelModalities(supportsText = true, supportsImages = true),
+                    knownRestrictions = listOf("La compatibilidad multimodal depende del servidor personalizado.")
+                )
             )
         }
 
@@ -732,21 +858,23 @@ object ModelRegistry {
         for ((provider, modelIds) in discoveredModelsByProvider) {
             val matchedId = modelIds.firstOrNull { it == normalized } ?: continue
             val inferredVision = inferVisionSupport(provider, matchedId)
-            return CloudAiModel(
-                id = matchedId,
-                provider = provider,
-                name = "$matchedId (${provider.displayName})",
-                description = "Modelo verificado dinámicamente desde /models de ${provider.displayName}",
-                defaultContextLength = 128_000,
-                supportsVision = inferredVision,
-                availabilityStatus = ModelAvailabilityStatus.DYNAMIC,
-                modalities = ModelModalities(
-                    supportsText = true,
-                    supportsImages = inferredVision,
-                    supportsAudio = provider == ModelProvider.GEMINI || matchedId.contains("gpt-4o", ignoreCase = true),
-                    supportsVideo = provider == ModelProvider.GEMINI
-                ),
-                knownRestrictions = listOf("Detectado vía catálogo en vivo del proveedor.")
+            return ModelMetadataCatalog.enrich(
+                CloudAiModel(
+                    id = matchedId,
+                    provider = provider,
+                    name = "$matchedId (${provider.displayName})",
+                    description = "Modelo verificado dinámicamente desde /models de ${provider.displayName}",
+                    defaultContextLength = 128_000,
+                    supportsVision = inferredVision,
+                    availabilityStatus = ModelAvailabilityStatus.DYNAMIC,
+                    modalities = ModelModalities(
+                        supportsText = true,
+                        supportsImages = inferredVision,
+                        supportsAudio = provider == ModelProvider.GEMINI || matchedId.contains("gpt-4o", ignoreCase = true),
+                        supportsVideo = provider == ModelProvider.GEMINI
+                    ),
+                    knownRestrictions = listOf("Detectado vía catálogo en vivo del proveedor.")
+                )
             )
         }
 
@@ -754,40 +882,48 @@ object ModelRegistry {
     }
 
     /**
-     * Picks the highest-priority active model on [provider] satisfying [requiredModalities].
-     * If [discoveredIds] is non-empty, restricts selection to models present in [discoveredIds]
-     * (except `openrouter/auto` and `custom/` models).
+     * Picks the highest-capability active model on [provider] satisfying [requiredModalities].
+     * When [freeOnly] is true, strictly restricts to verified [ModelCostTier.FREE] models.
      */
     fun bestFallbackModelForProvider(
         provider: ModelProvider,
         requiredModalities: ModalityRequirement,
         discoveredIds: List<String> = emptyList(),
-        excludedModelIds: Set<String> = emptySet()
+        excludedModelIds: Set<String> = emptySet(),
+        freeOnly: Boolean = false,
+        profile: SelectionProfile = SelectionProfile.GENERAL
     ): CloudAiModel? {
-        val catalogCandidates = ALL_MODELS.filter { candidate ->
+        val baseCandidates = ALL_MODELS.filter { candidate ->
             candidate.provider == provider &&
                 candidate.id !in excludedModelIds &&
                 candidate.availabilityStatus != ModelAvailabilityStatus.DEPRECATED &&
-                candidate.modalities.supportsAll(requiredModalities)
+                candidate.modalities.supportsAll(requiredModalities) &&
+                (!freeOnly || candidate.costTier == ModelCostTier.FREE)
+        }
+        val catalogCandidates = if (freeOnly) {
+            baseCandidates.sortedByDescending { it.capabilityScores.scoreFor(profile) }
+        } else {
+            baseCandidates
         }
 
         if (discoveredIds.isNotEmpty() && provider != ModelProvider.CUSTOM_OPENAI) {
             val confirmed = catalogCandidates.firstOrNull { candidate ->
                 candidate.id == "openrouter/auto" ||
+                    candidate.id == "openrouter/free" ||
                     discoveredIds.any { it.equals(candidate.id, ignoreCase = true) }
             }
             if (confirmed != null) return confirmed
 
-            // If no pre-cataloged model matched the discovered list, check dynamic discovered models
-            val dynamicMatch = discoveredIds.firstOrNull { discoveredId ->
-                discoveredId !in excludedModelIds &&
-                    findByIdOrNull(discoveredId, mapOf(provider to discoveredIds))
-                        ?.modalities
-                        ?.supportsAll(requiredModalities) == true
-            }
-            if (dynamicMatch != null) {
-                return findByIdOrNull(dynamicMatch, mapOf(provider to discoveredIds))
-            }
+            // Check dynamic discovered models (honoring freeOnly strictly)
+            val dynamicMatch = discoveredIds
+                .filter { it !in excludedModelIds }
+                .mapNotNull { findByIdOrNull(it, mapOf(provider to discoveredIds)) }
+                .filter { candidate ->
+                    candidate.modalities.supportsAll(requiredModalities) &&
+                        (!freeOnly || candidate.costTier == ModelCostTier.FREE)
+                }
+                .maxByOrNull { it.capabilityScores.scoreFor(profile) }
+            if (dynamicMatch != null) return dynamicMatch
             return null
         }
 
@@ -803,20 +939,23 @@ object ModelRegistry {
     ): Boolean {
         val discovered = discoveredModelsByProvider[model.provider].orEmpty()
         if (discovered.isEmpty()) return true
-        if (model.provider == ModelProvider.CUSTOM_OPENAI || model.id == "openrouter/auto") return true
+        if (model.provider == ModelProvider.CUSTOM_OPENAI ||
+            model.id == "openrouter/auto" ||
+            model.id == "openrouter/free"
+        ) return true
         return discovered.any { it.equals(model.id, ignoreCase = true) }
     }
 
     private fun inferVisionSupport(provider: ModelProvider, modelId: String): Boolean {
         val lower = modelId.lowercase()
         return when (provider) {
-            ModelProvider.GEMINI -> !lower.contains("embedding")
-            ModelProvider.OPENAI -> lower.contains("gpt-4o") || lower.contains("gpt-4.1") || lower.contains("gpt-5") || lower.contains("vision")
+            ModelProvider.GEMINI -> !lower.contains("embedding") && !lower.contains("embed") && !lower.contains("aqa") && !lower.contains("tts")
+            ModelProvider.OPENAI -> lower.contains("gpt-4o") || lower.contains("gpt-4.1") || lower.contains("gpt-5") || lower.contains("vision") || lower.startsWith("o3") || lower.startsWith("o4")
             ModelProvider.ANTHROPIC -> lower.startsWith("claude-")
             ModelProvider.NVIDIA -> lower.contains("-vl") || lower.contains("vision")
-            ModelProvider.GROQ -> lower.contains("vision") || lower.contains("qwen3.6") || lower.contains("llama-4")
-            ModelProvider.DEEPSEEK -> false
-            ModelProvider.OPENROUTER -> lower == "openrouter/auto" || lower.contains("vision") || lower.contains("claude") || lower.contains("gpt-4o") || lower.contains("gemini")
+            ModelProvider.GROQ -> !lower.contains("whisper") && !lower.contains("orpheus") && !lower.contains("guard") && (lower.contains("vision") || lower.contains("qwen3.8") || lower.contains("qwen3.6") || lower.contains("llama-4"))
+            ModelProvider.DEEPSEEK -> lower == "deepseek-flash" || lower.contains("flash-vision") || lower.contains("vision") || lower.contains("-vl")
+            ModelProvider.OPENROUTER -> lower == "openrouter/auto" || lower == "openrouter/free" || lower.contains("-vl") || lower.contains("vision") || lower.contains("claude") || lower.contains("gpt-4o") || lower.contains("gpt-4.1") || lower.contains("gemini") || lower.contains("deepseek-flash")
             ModelProvider.CUSTOM_OPENAI -> true
         }
     }

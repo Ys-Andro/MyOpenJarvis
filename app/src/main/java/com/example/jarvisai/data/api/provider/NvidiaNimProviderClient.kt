@@ -6,6 +6,7 @@ import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
 class NvidiaNimProviderClient(
@@ -14,6 +15,15 @@ class NvidiaNimProviderClient(
 
     companion object {
         private const val DEFAULT_PROBE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+        private val NON_CHAT_KEYWORDS = listOf(
+            "embedding", "embed", "rerank", "reward", "guard", "safety",
+            "ocr", "parse", "asr", "tts", "whisper", "clip", "dino", "corridor"
+        )
+    }
+
+    private fun isLikelyChatModel(modelId: String): Boolean {
+        val lower = modelId.lowercase()
+        return NON_CHAT_KEYWORDS.none { it in lower }
     }
 
     override val provider: ModelProvider = ModelProvider.NVIDIA
@@ -61,7 +71,8 @@ class NvidiaNimProviderClient(
                     httpCode = modelsResponse.code,
                     errorBody = modelsResponse.body,
                     apiKey = trimmedKey,
-                    testedModelId = testModelId
+                    testedModelId = testModelId,
+                    retryAfterMillis = modelsResponse.retryAfterMillis
                 )
             }
 
@@ -87,8 +98,7 @@ class NvidiaNimProviderClient(
             val probeModel = when {
                 !testModelId.isNullOrBlank() -> testModelId
                 models.any { it.equals(DEFAULT_PROBE_MODEL, ignoreCase = true) } -> DEFAULT_PROBE_MODEL
-                models.isNotEmpty() -> models.first()
-                else -> DEFAULT_PROBE_MODEL
+                else -> models.firstOrNull { isLikelyChatModel(it) } ?: DEFAULT_PROBE_MODEL
             }
 
             val probeResponse = OpenAiCompatibleSupport.probeChatCompletion(
@@ -104,7 +114,8 @@ class NvidiaNimProviderClient(
                     httpCode = probeResponse.code,
                     errorBody = probeResponse.body,
                     apiKey = trimmedKey,
-                    testedModelId = probeModel
+                    testedModelId = probeModel,
+                    retryAfterMillis = probeResponse.retryAfterMillis
                 )
             }
 
@@ -121,6 +132,7 @@ class NvidiaNimProviderClient(
                 testedModelId = probeModel
             )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
         }
     }

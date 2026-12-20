@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.jarvisai.data.api.gemini.GeminiApiClient
 import com.example.jarvisai.data.api.multi.UniversalAiApiClient
+import com.example.jarvisai.data.ai.CostGuard
 import com.example.jarvisai.data.ai.InferenceErrorMapper
 import com.example.jarvisai.data.ai.ModelRouter
 import com.example.jarvisai.data.ai.prompt.JarvisPromptBuilder
@@ -14,6 +15,7 @@ import com.example.jarvisai.data.agent.AgentContextManager
 import com.example.jarvisai.data.util.DeviceController
 import com.example.jarvisai.data.api.provider.AiProviderClientRegistry
 import com.example.jarvisai.domain.model.CloudAiModel
+import com.example.jarvisai.domain.model.CostGuardDecision
 import com.example.jarvisai.domain.model.GenerationSettings
 import com.example.jarvisai.domain.model.InferenceState
 import com.example.jarvisai.domain.model.Message
@@ -163,7 +165,10 @@ class GeminiInferenceRepository(
         val selectedModelId = settingsRepository.getSelectedGeminiModel().first()
         val hasImage = !imageBase64.isNullOrBlank()
 
-        // Steps 1-4: Identify model, determine provider, verify credentials & modalities
+        val hasAttachedDocument = prompt.contains("[DOCUMENTO ADJUNTO:")
+        val estimatedPromptChars = prompt.length + conversationHistory.sumOf { it.content.length }
+
+        // Steps 1-4: Identify model, enforce FREE-FIRST CostGuard, verify credentials & modalities
         val plan = modelRouter.plan(
             RoutingRequest(
                 requestedModelId = selectedModelId,
@@ -171,7 +176,9 @@ class GeminiInferenceRepository(
                 modalities = ModalityRequirement(
                     requiresText = true,
                     requiresImages = hasImage
-                )
+                ),
+                estimatedPromptChars = estimatedPromptChars,
+                hasAttachedDocument = hasAttachedDocument
             )
         )
 
@@ -185,7 +192,11 @@ class GeminiInferenceRepository(
                     actualProvider = resolved.provider,
                     isFallbackUsed = false,
                     fallbackReason = plan.userMessage,
-                    currentStep = plan.failedStep
+                    currentStep = plan.failedStep,
+                    costTier = resolved.costTier,
+                    freeFirstActive = plan.freeFirstEnforced,
+                    selectionProfile = plan.effectiveProfile,
+                    capabilityScore = resolved.capabilityScores.scoreFor(plan.effectiveProfile)
                 )
             }
             _inferenceState.value = InferenceState.Error(plan.userMessage, errInfo)
@@ -300,7 +311,11 @@ class GeminiInferenceRepository(
             actualProvider = firstCandidate.model.provider,
             isFallbackUsed = firstCandidate.isFallback,
             fallbackReason = firstCandidate.fallbackReason,
-            currentStep = RoutingStep.BUILD_REQUEST
+            currentStep = RoutingStep.BUILD_REQUEST,
+            costTier = firstCandidate.model.costTier,
+            freeFirstActive = readyPlan.freeFirstEnforced,
+            selectionProfile = readyPlan.effectiveProfile,
+            capabilityScore = firstCandidate.model.capabilityScores.scoreFor(readyPlan.effectiveProfile)
         )
         _inferenceState.value = InferenceState.Generating(
             partialText = "",
@@ -312,6 +327,14 @@ class GeminiInferenceRepository(
             val candidateModel = candidate.model
             val candidateIsLocal = candidateModel.id == "local-qwen-hf"
             if (!candidateIsLocal && !isNetworkOnline()) continue
+
+            // Hard second-line CostGuard defense immediately prior to any HTTP dispatch
+            val guardDecision = CostGuard.evaluate(candidateModel, freeFirstEnabled = readyPlan.freeFirstEnforced)
+            if (guardDecision is CostGuardDecision.Blocked) {
+                lastFailure = IllegalStateException(guardDecision.reason)
+                runtimeFailureReason = guardDecision.reason
+                continue
+            }
 
             val apiKey = resolveApiKeyForProvider(candidateModel.provider)
             val customBaseUrl = if (candidateModel.provider == ModelProvider.CUSTOM_OPENAI && !candidateIsLocal) {
@@ -334,6 +357,7 @@ class GeminiInferenceRepository(
                 runtimeFailureReason ?: candidate.fallbackReason
             } else null
 
+            val reportedRouterModelId = java.util.concurrent.atomic.AtomicReference<String?>(null)
             var candidateExecInfo = ModelExecutionInfo(
                 requestedModelId = primaryModel.id,
                 requestedModelName = primaryModel.name,
@@ -342,7 +366,12 @@ class GeminiInferenceRepository(
                 actualProvider = candidateModel.provider,
                 isFallbackUsed = candidate.isFallback,
                 fallbackReason = resolvedFallbackReason,
-                currentStep = RoutingStep.EXECUTE_REQUEST
+                currentStep = RoutingStep.EXECUTE_REQUEST,
+                costTier = candidateModel.costTier,
+                freeFirstActive = readyPlan.freeFirstEnforced,
+                selectionProfile = readyPlan.effectiveProfile,
+                resolvedRouterModelId = null,
+                capabilityScore = candidateModel.capabilityScores.scoreFor(readyPlan.effectiveProfile)
             )
             latestExecutionInfo = candidateExecInfo
             _inferenceState.value = InferenceState.Generating(
@@ -351,7 +380,10 @@ class GeminiInferenceRepository(
                 executionInfo = candidateExecInfo
             )
 
+            val candidateStartTime = System.currentTimeMillis()
             try {
+                modelRouter.recordRequestAttempt(candidateModel.provider)
+
                 // Step 6: Execute request on the candidate model with candidate-scoped first-token timeout
                 val completionFlow = universalApiClient.streamCompletion(
                     apiKey = apiKey,
@@ -364,7 +396,12 @@ class GeminiInferenceRepository(
                     ),
                     customBaseUrl = customBaseUrl,
                     imageBase64 = imageBase64,
-                    imageMimeType = imageMimeType
+                    imageMimeType = imageMimeType,
+                    onResolvedModelId = { actualRouterModel ->
+                        if (actualRouterModel.isNotBlank() && !actualRouterModel.equals("null", ignoreCase = true)) {
+                            reportedRouterModelId.set(actualRouterModel)
+                        }
+                    }
                 )
 
                 var receivedFirstToken = false
@@ -391,11 +428,20 @@ class GeminiInferenceRepository(
 
                     try {
                         for (tokenChunk in chunkChannel) {
+                            val currentRouterModel = reportedRouterModelId.get()
                             if (!receivedFirstToken) {
                                 receivedFirstToken = true
                                 timeoutJob.cancel()
+                                val firstTokenLatencyMs = (System.currentTimeMillis() - candidateStartTime).coerceAtLeast(1L)
                                 modelRouter.recordProviderSuccess(candidateModel.provider)
-                                candidateExecInfo = candidateExecInfo.copy(currentStep = RoutingStep.PROCESS_RESPONSE)
+                                modelRouter.recordProviderLatency(candidateModel.provider, firstTokenLatencyMs)
+                                candidateExecInfo = candidateExecInfo.copy(
+                                    currentStep = RoutingStep.PROCESS_RESPONSE,
+                                    resolvedRouterModelId = currentRouterModel
+                                )
+                                latestExecutionInfo = candidateExecInfo
+                            } else if (currentRouterModel != null && candidateExecInfo.resolvedRouterModelId != currentRouterModel) {
+                                candidateExecInfo = candidateExecInfo.copy(resolvedRouterModelId = currentRouterModel)
                                 latestExecutionInfo = candidateExecInfo
                             }
                             if (tokenChunk.isNotEmpty()) emittedAnyContent = true
@@ -476,10 +522,24 @@ class GeminiInferenceRepository(
 
                 lastFailure = t
                 val msgLower = t.message.orEmpty().lowercase()
-                if (msgLower.contains("429") || msgLower.contains("rate limit") || msgLower.contains("límite") || msgLower.contains("quota")) {
-                    modelRouter.recordProviderRateLimit(candidateModel.provider, t.message)
-                } else {
-                    modelRouter.recordProviderFailure(candidateModel.provider, t.message)
+                when {
+                    msgLower.contains("404") ||
+                        msgLower.contains("decommissioned") ||
+                        msgLower.contains("retirado") ||
+                        msgLower.contains("not found") ||
+                        msgLower.contains("no está disponible") -> {
+                        modelRouter.recordModelUnavailable(candidateModel.id)
+                    }
+                    msgLower.contains("429") ||
+                        msgLower.contains("rate limit") ||
+                        msgLower.contains("límite") ||
+                        msgLower.contains("quota") ||
+                        msgLower.contains("cuota") -> {
+                        modelRouter.recordProviderRateLimit(candidateModel.provider, t.message)
+                    }
+                    else -> {
+                        modelRouter.recordProviderFailure(candidateModel.provider, t.message)
+                    }
                 }
 
                 if (emittedAnyContent) throw t

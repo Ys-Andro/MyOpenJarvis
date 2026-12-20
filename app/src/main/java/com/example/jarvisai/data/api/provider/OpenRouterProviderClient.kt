@@ -6,6 +6,7 @@ import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
 
@@ -62,7 +63,8 @@ class OpenRouterProviderClient(
                     httpCode = authResponse.code,
                     errorBody = authResponse.body,
                     apiKey = trimmedKey,
-                    testedModelId = testModelId
+                    testedModelId = testModelId,
+                    retryAfterMillis = authResponse.retryAfterMillis
                 )
             }
 
@@ -102,6 +104,7 @@ class OpenRouterProviderClient(
                 testedModelId = testModelId
             )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
         }
     }
@@ -144,6 +147,28 @@ class OpenRouterProviderClient(
         customBaseUrl: String?,
         imageBase64: String?,
         imageMimeType: String?
+    ): Flow<String> = streamCompletionWithMetadata(
+        apiKey = apiKey,
+        model = model,
+        prompt = prompt,
+        history = history,
+        settings = settings,
+        customBaseUrl = customBaseUrl,
+        imageBase64 = imageBase64,
+        imageMimeType = imageMimeType,
+        onResolvedModelId = null
+    )
+
+    override fun streamCompletionWithMetadata(
+        apiKey: String,
+        model: CloudAiModel,
+        prompt: String,
+        history: List<Message>,
+        settings: GenerationSettings,
+        customBaseUrl: String?,
+        imageBase64: String?,
+        imageMimeType: String?,
+        onResolvedModelId: ((String) -> Unit)?
     ): Flow<String> {
         val effectiveBase = customBaseUrl?.takeIf { it.isNotBlank() } ?: baseUrl
         return OpenAiCompatibleSupport.streamChatCompletions(
@@ -157,7 +182,8 @@ class OpenRouterProviderClient(
             allowMultimodalForModel = capabilities.supportsMultimodal,
             imageBase64 = imageBase64,
             imageMimeType = imageMimeType,
-            extraHeaders = openRouterHeaders
+            extraHeaders = openRouterHeaders,
+            onResolvedModelId = onResolvedModelId
         )
     }
 }

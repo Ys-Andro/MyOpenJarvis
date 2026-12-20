@@ -83,6 +83,9 @@ class FinalQaAuditTest {
         override fun getHotwordSensitivity(): Flow<String> = flowOf("LOW")
         override suspend fun setHotwordSensitivity(level: String) {}
         override fun getHotwordAutoLaunchApp(): Flow<Boolean> = flowOf(true)
+        // Legacy manual/paid routing suite — FREE-FIRST zero-cost enforcement is tested in FreeFirstOrchestrationTest
+        override fun getFreeFirstEnabled(): Flow<Boolean> = flowOf(false)
+        override fun getAutoSelectBestFreeModel(): Flow<Boolean> = flowOf(false)
         override suspend fun setHotwordAutoLaunchApp(enable: Boolean) {}
         override fun getFallbackEnabled(): Flow<Boolean> = fallbackEnabled
         override suspend fun setFallbackEnabled(enabled: Boolean) { fallbackEnabled.value = enabled }

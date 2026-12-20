@@ -29,7 +29,9 @@ data class ProviderValidationResult(
     val httpCode: Int? = null,
     val availableModels: List<String> = emptyList(),
     val testedModelId: String? = null,
-    val validatedAtMillis: Long = System.currentTimeMillis()
+    val validatedAtMillis: Long = System.currentTimeMillis(),
+    val isRetryable: Boolean = false,
+    val retryAfterMillis: Long? = null
 ) {
     val isValid: Boolean get() = status.isSuccess
 }

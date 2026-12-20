@@ -9,7 +9,7 @@ enum class ModelProvider(
     NVIDIA("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1"),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
     OPENAI("openai", "OpenAI / ChatGPT", "https://api.openai.com/v1"),
-    DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
+    DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com"),
     GROQ("groq", "Groq (Rápido)", "https://api.groq.com/openai/v1"),
     ANTHROPIC("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1"),
     CUSTOM_OPENAI("custom", "Servidor Personalizado (OpenAI compatible)", "")
@@ -29,13 +29,23 @@ data class CloudAiModel(
     ),
     val generationCapabilities: ModelGenerationCapabilities = ModelGenerationCapabilities(),
     val knownRestrictions: List<String> = emptyList(),
-    val replacementModelId: String? = null
+    val replacementModelId: String? = null,
+    val costMetadata: ModelCostMetadata = ModelCostMetadata(
+        costTier = if (availabilityStatus == ModelAvailabilityStatus.DEPRECATED) {
+            ModelCostTier.UNAVAILABLE
+        } else {
+            ModelCostTier.UNKNOWN
+        }
+    ),
+    val capabilityScores: ModelCapabilityScores = ModelCapabilityScores()
 ) {
     val supportsText: Boolean get() = modalities.supportsText
     val supportsImages: Boolean get() = modalities.supportsImages || supportsVision
     val supportsAudio: Boolean get() = modalities.supportsAudio
     val supportsVideo: Boolean get() = modalities.supportsVideo
     val isDeprecated: Boolean get() = availabilityStatus == ModelAvailabilityStatus.DEPRECATED
+    val costTier: ModelCostTier get() = costMetadata.costTier
+    val isFreeVerified: Boolean get() = costMetadata.isFreeVerified
 
     companion object {
         val ALL_MODELS: List<CloudAiModel>

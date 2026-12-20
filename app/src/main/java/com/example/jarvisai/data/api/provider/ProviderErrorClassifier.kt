@@ -90,12 +90,27 @@ object ProviderErrorClassifier {
         }
     }
 
+    fun isRetryableHttpCode(httpCode: Int): Boolean {
+        return httpCode == 408 || httpCode == 429 ||
+            httpCode == 500 || httpCode == 502 || httpCode == 503 || httpCode == 504 || httpCode == 529
+    }
+
+    fun isRetryableException(throwable: Throwable): Boolean {
+        return when (throwable) {
+            is SocketTimeoutException -> true
+            is MalformedURLException, is SSLException -> false
+            is IOException -> true
+            else -> false
+        }
+    }
+
     fun classifyHttpError(
         provider: ModelProvider,
         httpCode: Int,
         errorBody: String,
         apiKey: String? = null,
-        testedModelId: String? = null
+        testedModelId: String? = null,
+        retryAfterMillis: Long? = null
     ): ProviderValidationResult {
         val parsed = parseProviderError(errorBody)
         val combined = listOf(parsed.message, parsed.type, parsed.code, parsed.status, parsed.reason, errorBody)
@@ -202,13 +217,28 @@ object ProviderErrorClassifier {
                 status = ValidationStatus.RATE_LIMITED,
                 message = safeDetail ?: "Límite temporal de solicitudes alcanzado en ${provider.displayName} (HTTP $httpCode).",
                 httpCode = httpCode,
-                testedModelId = testedModelId
+                testedModelId = testedModelId,
+                isRetryable = true,
+                retryAfterMillis = retryAfterMillis
             )
         }
 
-        // 5. Model Unavailable
+        // 5. Payload too large (permanent)
+        if (httpCode == 413 || "payload too large" in combined || "request_too_large" in combined) {
+            return ProviderValidationResult(
+                provider = provider,
+                status = ValidationStatus.UNKNOWN_ERROR,
+                message = safeDetail ?: "La solicitud o imagen supera el tamaño máximo permitido por ${provider.displayName} (HTTP 413).",
+                httpCode = httpCode,
+                testedModelId = testedModelId,
+                isRetryable = false
+            )
+        }
+
+        // 6. Model Unavailable (permanent: 404 or 400 decommissioned/invalid model)
         val mentionsModel = listOf(
             "model_not_found",
+            "model_decommissioned",
             "not_found_error",
             "unknown model",
             "does not exist",
@@ -226,33 +256,62 @@ object ProviderErrorClassifier {
                 status = ValidationStatus.MODEL_UNAVAILABLE,
                 message = safeDetail ?: "El modelo solicitado no está disponible en ${provider.displayName} (HTTP $httpCode).",
                 httpCode = httpCode,
-                testedModelId = testedModelId
+                testedModelId = testedModelId,
+                isRetryable = false
             )
         }
 
-        // 6. Endpoint not found (generic 404 without model context, e.g. wrong Custom URL) or 5xx/408/529 service availability
-        if (httpCode == 404 || httpCode == 408 || httpCode in 500..599) {
-            val defaultMsg = if (httpCode == 404) {
-                "No se encontró el endpoint del proveedor (HTTP 404). Revisa la URL base."
-            } else {
-                "Error de conexión o servicio temporalmente no disponible en ${provider.displayName} (HTTP $httpCode)."
+        // 7. Bad Request (400 - permanent)
+        if (httpCode == 400) {
+            return ProviderValidationResult(
+                provider = provider,
+                status = ValidationStatus.UNKNOWN_ERROR,
+                message = safeDetail ?: "Solicitud inválida enviada a ${provider.displayName} (HTTP 400).",
+                httpCode = httpCode,
+                testedModelId = testedModelId,
+                isRetryable = false
+            )
+        }
+
+        // 8. Endpoint not found (generic 404 - permanent) or temporary 408 / 500 / 502 / 503 / 504 / 529
+        if (httpCode == 404) {
+            return ProviderValidationResult(
+                provider = provider,
+                status = ValidationStatus.CONNECTION_ERROR,
+                message = safeDetail ?: "No se encontró el endpoint del proveedor (HTTP 404). Revisa la URL base.",
+                httpCode = httpCode,
+                testedModelId = testedModelId,
+                isRetryable = false
+            )
+        }
+
+        if (httpCode == 408 || httpCode in 500..599) {
+            val defaultMsg = when (httpCode) {
+                408 -> "Tiempo de espera agotado en ${provider.displayName} (HTTP 408)."
+                502 -> "Puerta de enlace inválida en ${provider.displayName} (HTTP 502)."
+                503, 529 -> "Servicio temporalmente saturado o no disponible en ${provider.displayName} (HTTP $httpCode)."
+                504 -> "Tiempo de espera agotado en la puerta de enlace de ${provider.displayName} (HTTP 504)."
+                else -> "Error interno o indisponibilidad temporal en ${provider.displayName} (HTTP $httpCode)."
             }
             return ProviderValidationResult(
                 provider = provider,
                 status = ValidationStatus.CONNECTION_ERROR,
                 message = safeDetail ?: defaultMsg,
                 httpCode = httpCode,
-                testedModelId = testedModelId
+                testedModelId = testedModelId,
+                isRetryable = isRetryableHttpCode(httpCode),
+                retryAfterMillis = retryAfterMillis
             )
         }
 
-        // 7. Fallback Unknown Error
+        // 9. Fallback Unknown Error (permanent)
         return ProviderValidationResult(
             provider = provider,
             status = ValidationStatus.UNKNOWN_ERROR,
             message = safeDetail ?: "Respuesta inesperada de ${provider.displayName} (HTTP $httpCode).",
             httpCode = httpCode,
-            testedModelId = testedModelId
+            testedModelId = testedModelId,
+            isRetryable = false
         )
     }
 
@@ -285,7 +344,8 @@ object ProviderErrorClassifier {
             provider = provider,
             status = status,
             message = message,
-            testedModelId = testedModelId
+            testedModelId = testedModelId,
+            isRetryable = isRetryableException(throwable)
         )
     }
 }

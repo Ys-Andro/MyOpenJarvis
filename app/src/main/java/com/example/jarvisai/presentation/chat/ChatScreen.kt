@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Smartphone
@@ -84,6 +85,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,6 +105,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -111,10 +114,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.data.util.DeviceController
 import com.example.jarvisai.domain.model.CloudAiModel
+import com.example.jarvisai.domain.model.FreeAlternativeSummary
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.ModelProvider
+import com.example.jarvisai.domain.model.SelectionProfile
 import com.example.jarvisai.presentation.chat.components.ActionConfirmationDialog
 import com.example.jarvisai.presentation.chat.components.ChatInputBar
+import com.example.jarvisai.presentation.chat.components.FreeFirstStatusSheet
 import com.example.jarvisai.presentation.chat.components.MessageBubble
 import com.example.jarvisai.presentation.chat.components.ModelSelectionBottomSheet
 import com.example.jarvisai.ui.theme.JarvisAccentCyan
@@ -154,6 +160,7 @@ fun ChatScreen(
     val context = LocalContext.current
 
     var showMascotHud by remember { mutableStateOf(false) }
+    var showFreeFirstSheet by remember { mutableStateOf(false) }
 
     // Speech-To-Text launcher
     val speechRecognizerLauncher = rememberLauncherForActivityResult(
@@ -282,8 +289,18 @@ fun ChatScreen(
                     selectedModelId = uiState.selectedModelId,
                     discoveredModelsByProvider = uiState.discoveredModelsByProvider,
                     activeExecutionInfo = uiState.activeExecutionInfo,
+                    lastExecutionInfo = uiState.lastExecutionInfo,
+                    freeFirstEnabled = uiState.freeFirstEnabled,
+                    autoSelectBestFreeModel = uiState.autoSelectBestFreeModel,
+                    selectionProfile = uiState.selectionProfile,
+                    freeAlternatives = uiState.freeAlternatives,
+                    onOpenFreeFirstSheet = {
+                        viewModel.refreshFreeAlternatives()
+                        showFreeFirstSheet = true
+                    },
+                    onToggleAutoSelectFree = { viewModel.setAutoSelectBestFreeModel(it) },
                     onModelSelected = { viewModel.selectModel(it) },
-                    isModelLoaded = uiState.isModelLoaded,
+                    isModelLoaded = uiState.isReadyToSend,
                     isProviderReady = { uiState.isProviderReady(it) },
                     tokensPerSecond = uiState.tokensPerSecond,
                     docsCount = uiState.totalDocumentsLearned,
@@ -321,11 +338,16 @@ fun ChatScreen(
                         .imePadding()
                         .navigationBarsPadding()
                 ) {
-                    // Warning banner if selected model provider has no configured key or unknown model
-                    if (!uiState.isModelLoaded) {
+                    // Warning banner if no compatible provider/model key is configured
+                    if (!uiState.isReadyToSend) {
                         val currentModel = CloudAiModel.findByIdOrNull(uiState.selectedModelId, uiState.discoveredModelsByProvider)
+                        val bannerLabel = if (uiState.freeFirstEnabled && uiState.autoSelectBestFreeModel) {
+                            "Sin proveedores gratuitos conectados"
+                        } else {
+                            currentModel?.provider?.displayName ?: "Modelo no registrado"
+                        }
                         NoModelLoadedBanner(
-                            providerName = currentModel?.provider?.displayName ?: "Modelo no registrado",
+                            providerName = bannerLabel,
                             onLoadClick = onNavigateToModels
                         )
                     }
@@ -440,7 +462,7 @@ fun ChatScreen(
                         onRemoveDocumentClick = { viewModel.removeAttachedDocument() },
                         isGenerating = uiState.inferenceStatus is ChatInferenceStatus.Generating,
                         onStopClick = viewModel::stopGeneration,
-                        isEnabled = uiState.isModelLoaded
+                        isEnabled = uiState.isReadyToSend
                     )
                 }
             }
@@ -453,8 +475,13 @@ fun ChatScreen(
                 if (uiState.messages.isEmpty()) {
                     val currentModel = CloudAiModel.findByIdOrNull(uiState.selectedModelId, uiState.discoveredModelsByProvider)
                     EmptyChatPlaceholder(
-                        isModelLoaded = uiState.isModelLoaded,
-                        modelName = currentModel?.name ?: uiState.selectedModelId,
+                        isModelLoaded = uiState.isReadyToSend,
+                        modelName = if (uiState.freeFirstEnabled && uiState.autoSelectBestFreeModel) {
+                            uiState.freeAlternatives.firstOrNull { it.isReady }?.modelName
+                                ?: "FREE-FIRST Automático"
+                        } else {
+                            currentModel?.name ?: uiState.selectedModelId
+                        },
                         docsCount = uiState.totalDocumentsLearned,
                         onConfigureModelClick = onNavigateToModels,
                         onOpenLiveMode = {
@@ -578,6 +605,22 @@ fun ChatScreen(
                 }
             )
         }
+
+        if (showFreeFirstSheet) {
+            FreeFirstStatusSheet(
+                isOpen = showFreeFirstSheet,
+                freeFirstEnabled = uiState.freeFirstEnabled,
+                autoSelectBestFreeModel = uiState.autoSelectBestFreeModel,
+                selectionProfile = uiState.selectionProfile,
+                executionInfo = uiState.activeExecutionInfo ?: uiState.lastExecutionInfo,
+                freeAlternatives = uiState.freeAlternatives,
+                onDismiss = { showFreeFirstSheet = false },
+                onToggleFreeFirst = { viewModel.setFreeFirstEnabled(it) },
+                onToggleAutoSelect = { viewModel.setAutoSelectBestFreeModel(it) },
+                onSelectProfile = { viewModel.setSelectionProfile(it) },
+                onOpenSettingsClick = onNavigateToModels
+            )
+        }
     }
 }
 
@@ -586,6 +629,13 @@ private fun ChatTopBar(
     selectedModelId: String,
     discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
     activeExecutionInfo: ModelExecutionInfo? = null,
+    lastExecutionInfo: ModelExecutionInfo? = null,
+    freeFirstEnabled: Boolean = true,
+    autoSelectBestFreeModel: Boolean = true,
+    selectionProfile: SelectionProfile = SelectionProfile.AUTO,
+    freeAlternatives: List<FreeAlternativeSummary> = emptyList(),
+    onOpenFreeFirstSheet: () -> Unit = {},
+    onToggleAutoSelectFree: (Boolean) -> Unit = {},
     onModelSelected: (String) -> Unit,
     isModelLoaded: Boolean,
     isProviderReady: (com.example.jarvisai.domain.model.ModelProvider) -> Boolean = { true },
@@ -758,7 +808,10 @@ private fun ChatTopBar(
                 onModelSelected = onModelSelected,
                 isProviderReady = isProviderReady,
                 onConfigureKeysClick = onModelsClick,
-                discoveredModelsByProvider = discoveredModelsByProvider
+                discoveredModelsByProvider = discoveredModelsByProvider,
+                freeFirstEnabled = freeFirstEnabled,
+                autoSelectBestFreeModel = autoSelectBestFreeModel,
+                onToggleAutoSelectFree = onToggleAutoSelectFree
             )
 
             // Tactical Action Icons Cluster
@@ -972,6 +1025,78 @@ private fun ChatTopBar(
                         )
                     }
                 }
+            }
+        }
+
+        // Prominent FREE-FIRST status bar (tap to inspect policy, profile, resolved OpenRouter model, and alternatives)
+        val statusColor = if (freeFirstEnabled) JarvisAccentGreen else JarvisAccentOrange
+        val effectiveExec = activeExecutionInfo ?: lastExecutionInfo
+        val bestReadyAlt = freeAlternatives.firstOrNull { it.isReady }
+        val statusSummary = when {
+            effectiveExec != null && !effectiveExec.resolvedRouterModelId.isNullOrBlank() ->
+                "${effectiveExec.actualModelName} → ${effectiveExec.resolvedRouterModelId}"
+            effectiveExec != null ->
+                "${effectiveExec.actualModelName} (${effectiveExec.actualProvider.displayName})"
+            bestReadyAlt != null && freeFirstEnabled && autoSelectBestFreeModel ->
+                "Mejor gratis listo: ${bestReadyAlt.modelName}"
+            freeFirstEnabled && autoSelectBestFreeModel ->
+                "Sin modelos gratis conectados"
+            freeFirstEnabled ->
+                "Modo manual protegido (${selectionProfile.shortLabel})"
+            else ->
+                "CostGuard desactivado · precaución con cargos"
+        }
+        Surface(
+            onClick = onOpenFreeFirstSheet,
+            color = statusColor.copy(alpha = 0.08f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("free_first_status_chip")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (freeFirstEnabled) Icons.Default.Security else Icons.Default.Warning,
+                    contentDescription = if (freeFirstEnabled) "FREE-FIRST activo" else "FREE-FIRST desactivado",
+                    tint = statusColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (freeFirstEnabled) "FREE-FIRST ACTIVO" else "FREE-FIRST OFF",
+                    color = statusColor,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = JarvisSurface,
+                    border = BorderStroke(0.5.dp, statusColor.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = selectionProfile.shortLabel,
+                        color = JarvisAccentCyan,
+                        fontSize = 8.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                Text(
+                    text = statusSummary,
+                    color = JarvisTextSecondary,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

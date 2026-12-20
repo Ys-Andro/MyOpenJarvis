@@ -11,6 +11,7 @@ import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.Role
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
 
@@ -58,7 +59,8 @@ class GeminiProviderClient(
                     httpCode = listResponse.code,
                     errorBody = listResponse.body,
                     apiKey = trimmedKey,
-                    testedModelId = testModelId
+                    testedModelId = testModelId,
+                    retryAfterMillis = listResponse.retryAfterMillis
                 )
             }
 
@@ -81,7 +83,8 @@ class GeminiProviderClient(
                         httpCode = modelProbe.code,
                         errorBody = modelProbe.body,
                         apiKey = trimmedKey,
-                        testedModelId = testModelId
+                        testedModelId = testModelId,
+                        retryAfterMillis = modelProbe.retryAfterMillis
                     )
                     return if (modelProbe.code == 404) {
                         classified.copy(
@@ -107,6 +110,7 @@ class GeminiProviderClient(
                 testedModelId = testModelId
             )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
         }
     }
@@ -130,11 +134,19 @@ class GeminiProviderClient(
                 if (models != null) Result.success(models)
                 else Result.failure(IllegalStateException("Formato inválido de modelos de Gemini"))
             } else {
-                val classified = ProviderErrorClassifier.classifyHttpError(provider, response.code, response.body, trimmedKey)
+                val classified = ProviderErrorClassifier.classifyHttpError(
+                    provider = provider,
+                    httpCode = response.code,
+                    errorBody = response.body,
+                    apiKey = trimmedKey,
+                    retryAfterMillis = response.retryAfterMillis
+                )
                 Result.failure(IllegalStateException(classified.message))
             }
         } catch (t: Throwable) {
-            Result.failure(t)
+            if (t is CancellationException) throw t
+            val safe = ProviderErrorClassifier.sanitizeErrorMessage(t.message, trimmedKey)
+            Result.failure(IllegalStateException(safe.ifBlank { "Error al consultar modelos de Gemini" }))
         }
     }
 
@@ -204,9 +216,19 @@ class GeminiProviderClient(
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val rawName = obj.optString("name").trim()
-                    if (rawName.isNotEmpty()) {
-                        add(rawName.removePrefix("models/"))
+                    if (rawName.isEmpty()) continue
+                    val methods = obj.optJSONArray("supportedGenerationMethods")
+                    if (methods != null && methods.length() > 0) {
+                        var supportsGenerateContent = false
+                        for (j in 0 until methods.length()) {
+                            if (methods.optString(j).equals("generateContent", ignoreCase = true)) {
+                                supportsGenerateContent = true
+                                break
+                            }
+                        }
+                        if (!supportsGenerateContent) continue
                     }
+                    add(rawName.removePrefix("models/"))
                 }
             }
         } catch (_: Exception) {

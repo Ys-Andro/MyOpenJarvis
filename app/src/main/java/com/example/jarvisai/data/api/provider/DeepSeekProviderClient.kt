@@ -17,7 +17,7 @@ class DeepSeekProviderClient(
         supportsModelListing = true,
         supportsStreaming = true,
         supportsText = true,
-        supportsMultimodal = false,
+        supportsMultimodal = true,
         requiresApiKey = true,
         supportsCustomBaseUrl = false
     )

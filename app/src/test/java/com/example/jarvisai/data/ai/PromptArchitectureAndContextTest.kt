@@ -111,6 +111,9 @@ class PromptArchitectureAndContextTest {
         override suspend fun setHotwordSensitivity(level: String) {}
         override fun getHotwordAutoLaunchApp(): Flow<Boolean> = flowOf(false)
         override suspend fun setHotwordAutoLaunchApp(enable: Boolean) {}
+        // Legacy prompt-assembly suite targeting mocked gpt-4.1 — FREE-FIRST policy is tested in FreeFirstOrchestrationTest
+        override fun getFreeFirstEnabled(): Flow<Boolean> = flowOf(false)
+        override fun getAutoSelectBestFreeModel(): Flow<Boolean> = flowOf(false)
     }
 
     private class FakeMemoryRepo(initial: List<MemoryItem> = emptyList()) : IMemoryRepository {

@@ -68,6 +68,9 @@ class AppPreferences(private val context: Context) {
         val FALLBACK_ENABLED = booleanPreferencesKey("ai_fallback_enabled")
         val FALLBACK_PROVIDER_ORDER = stringPreferencesKey("ai_fallback_provider_order")
         val DISCOVERED_MODELS_JSON = stringPreferencesKey("ai_discovered_models_json")
+        val FREE_FIRST_ENABLED = booleanPreferencesKey("free_first_enabled")
+        val AUTO_SELECT_BEST_FREE_MODEL = booleanPreferencesKey("auto_select_best_free_model")
+        val SELECTION_PROFILE = stringPreferencesKey("free_first_selection_profile")
     }
 
     private val safePreferences: Flow<Preferences> = dataStore.data
@@ -135,6 +138,18 @@ class AppPreferences(private val context: Context) {
 
     val fallbackEnabled: Flow<Boolean> = safePreferences.map { preferences ->
         preferences[Keys.FALLBACK_ENABLED] ?: true
+    }
+
+    val freeFirstEnabled: Flow<Boolean> = safePreferences.map { preferences ->
+        preferences[Keys.FREE_FIRST_ENABLED] ?: true
+    }
+
+    val autoSelectBestFreeModel: Flow<Boolean> = safePreferences.map { preferences ->
+        preferences[Keys.AUTO_SELECT_BEST_FREE_MODEL] ?: true
+    }
+
+    val selectionProfile: Flow<com.example.jarvisai.domain.model.SelectionProfile> = safePreferences.map { preferences ->
+        com.example.jarvisai.domain.model.SelectionProfile.fromId(preferences[Keys.SELECTION_PROFILE])
     }
 
     val fallbackProviderOrder: Flow<List<String>> = safePreferences.map { preferences ->
@@ -299,6 +314,24 @@ class AppPreferences(private val context: Context) {
     suspend fun setFallbackEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.FALLBACK_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setFreeFirstEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.FREE_FIRST_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAutoSelectBestFreeModel(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.AUTO_SELECT_BEST_FREE_MODEL] = enabled
+        }
+    }
+
+    suspend fun setSelectionProfile(profile: com.example.jarvisai.domain.model.SelectionProfile) {
+        dataStore.edit { preferences ->
+            preferences[Keys.SELECTION_PROFILE] = profile.id
         }
     }
 

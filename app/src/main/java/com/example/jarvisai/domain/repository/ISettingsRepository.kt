@@ -36,4 +36,11 @@ interface ISettingsRepository {
     suspend fun setFallbackProviderOrder(providerIds: List<String>) {}
     fun getDiscoveredModelsByProvider(): Flow<Map<String, List<String>>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     suspend fun updateDiscoveredModelsForProvider(providerId: String, models: List<String>) {}
+    fun getFreeFirstEnabled(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+    suspend fun setFreeFirstEnabled(enabled: Boolean) {}
+    fun getAutoSelectBestFreeModel(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+    suspend fun setAutoSelectBestFreeModel(enabled: Boolean) {}
+    fun getSelectionProfile(): Flow<com.example.jarvisai.domain.model.SelectionProfile> =
+        kotlinx.coroutines.flow.flowOf(com.example.jarvisai.domain.model.SelectionProfile.AUTO)
+    suspend fun setSelectionProfile(profile: com.example.jarvisai.domain.model.SelectionProfile) {}
 }

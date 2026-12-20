@@ -76,7 +76,9 @@ enum class RoutingFailureReason {
     MODEL_UNAVAILABLE,
     MISSING_CREDENTIALS,
     UNSUPPORTED_MODALITY,
-    PROVIDER_RATE_OR_ERROR_LIMIT
+    PROVIDER_RATE_OR_ERROR_LIMIT,
+    COST_GUARD_BLOCKED,
+    NO_FREE_MODEL_AVAILABLE
 }
 
 /**
@@ -85,7 +87,12 @@ enum class RoutingFailureReason {
 data class RoutingRequest(
     val requestedModelId: String,
     val prompt: String = "",
-    val modalities: ModalityRequirement = ModalityRequirement()
+    val modalities: ModalityRequirement = ModalityRequirement(),
+    val freeFirstEnabled: Boolean? = null,
+    val autoSelectBestFreeModel: Boolean? = null,
+    val selectionProfile: SelectionProfile? = null,
+    val estimatedPromptChars: Int = prompt.length,
+    val hasAttachedDocument: Boolean = false
 )
 
 /**
@@ -95,7 +102,8 @@ data class RoutingCandidate(
     val model: CloudAiModel,
     val isFallback: Boolean,
     val fallbackReason: String? = null,
-    val originalRequestedModelId: String = model.id
+    val originalRequestedModelId: String = model.id,
+    val selectionScore: Int = 0
 )
 
 /**
@@ -105,7 +113,9 @@ sealed interface RoutingPlan {
     data class Ready(
         val requestedModel: CloudAiModel,
         val candidates: List<RoutingCandidate>,
-        val warnings: List<String> = emptyList()
+        val warnings: List<String> = emptyList(),
+        val effectiveProfile: SelectionProfile = SelectionProfile.GENERAL,
+        val freeFirstEnforced: Boolean = false
     ) : RoutingPlan
 
     data class Rejected(
@@ -113,13 +123,16 @@ sealed interface RoutingPlan {
         val resolvedModel: CloudAiModel?,
         val failedStep: RoutingStep,
         val reason: RoutingFailureReason,
-        val userMessage: String
+        val userMessage: String,
+        val effectiveProfile: SelectionProfile = SelectionProfile.GENERAL,
+        val freeFirstEnforced: Boolean = false
     ) : RoutingPlan
 }
 
 /**
  * Transparent runtime execution metadata exposed to the UI so the user always sees
- * the exact model/provider executed and whether a controlled fallback occurred.
+ * the exact model/provider executed, whether a controlled fallback occurred,
+ * its cost tier, and the concrete model reported by OpenRouter (when available).
  */
 data class ModelExecutionInfo(
     val requestedModelId: String,
@@ -129,5 +142,10 @@ data class ModelExecutionInfo(
     val actualProvider: ModelProvider,
     val isFallbackUsed: Boolean = false,
     val fallbackReason: String? = null,
-    val currentStep: RoutingStep = RoutingStep.EXECUTE_REQUEST
+    val currentStep: RoutingStep = RoutingStep.EXECUTE_REQUEST,
+    val costTier: ModelCostTier = ModelCostTier.UNKNOWN,
+    val freeFirstActive: Boolean = false,
+    val selectionProfile: SelectionProfile = SelectionProfile.GENERAL,
+    val resolvedRouterModelId: String? = null,
+    val capabilityScore: Int = 0
 )

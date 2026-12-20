@@ -30,7 +30,8 @@ class UniversalAiApiClient(
         settings: GenerationSettings,
         customBaseUrl: String? = null,
         imageBase64: String? = null,
-        imageMimeType: String? = null
+        imageMimeType: String? = null,
+        onResolvedModelId: ((String) -> Unit)? = null
     ): Flow<String> {
         return registry.streamCompletion(
             apiKey = apiKey,
@@ -40,7 +41,8 @@ class UniversalAiApiClient(
             settings = settings,
             customBaseUrl = customBaseUrl,
             imageBase64 = imageBase64,
-            imageMimeType = imageMimeType
+            imageMimeType = imageMimeType,
+            onResolvedModelId = onResolvedModelId
         )
     }
 }

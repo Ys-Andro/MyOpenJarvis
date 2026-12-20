@@ -6,6 +6,7 @@ import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
 class CustomOpenAiProviderClient : AiProviderClient {
@@ -36,6 +37,8 @@ class CustomOpenAiProviderClient : AiProviderClient {
         }
 
         val trimmedKey = apiKey.trim()
+        val wireTestModelId = testModelId?.trim()?.removePrefix("custom/")?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("default", ignoreCase = true) }
         return try {
             HttpTransportHelper.validateEndpointUrl(rawUrl)
             val headers = OpenAiCompatibleSupport.buildAuthHeaders(trimmedKey)
@@ -54,18 +57,17 @@ class CustomOpenAiProviderClient : AiProviderClient {
                         httpCode = modelsResponse.code
                     )
 
-                if (!testModelId.isNullOrBlank() &&
-                    !testModelId.startsWith("custom/") &&
+                if (wireTestModelId != null &&
                     models.isNotEmpty() &&
-                    models.none { it.equals(testModelId, ignoreCase = true) }
+                    models.none { it.equals(wireTestModelId, ignoreCase = true) }
                 ) {
                     return ProviderValidationResult(
                         provider = provider,
                         status = ValidationStatus.MODEL_UNAVAILABLE,
-                        message = "Servidor conectado, pero el modelo '$testModelId' no está disponible.",
+                        message = "Servidor conectado, pero el modelo '$wireTestModelId' no está disponible.",
                         httpCode = modelsResponse.code,
                         availableModels = models,
-                        testedModelId = testModelId
+                        testedModelId = wireTestModelId
                     )
                 }
 
@@ -79,20 +81,17 @@ class CustomOpenAiProviderClient : AiProviderClient {
                     },
                     httpCode = modelsResponse.code,
                     availableModels = models,
-                    testedModelId = testModelId
+                    testedModelId = wireTestModelId ?: testModelId
                 )
             }
 
             // Fallback: some minimal OpenAI proxies expose /chat/completions without /models
-            if ((modelsResponse.code == 404 || modelsResponse.code == 405) &&
-                !testModelId.isNullOrBlank() &&
-                !testModelId.startsWith("custom/")
-            ) {
+            if ((modelsResponse.code == 404 || modelsResponse.code == 405) && wireTestModelId != null) {
                 val probe = OpenAiCompatibleSupport.probeChatCompletion(
                     provider = provider,
                     baseUrl = rawUrl,
                     apiKey = trimmedKey,
-                    modelId = testModelId
+                    modelId = wireTestModelId
                 )
                 return if (probe.code in 200..299) {
                     ProviderValidationResult(
@@ -100,7 +99,7 @@ class CustomOpenAiProviderClient : AiProviderClient {
                         status = ValidationStatus.VALID,
                         message = "Conexión verificada vía /chat/completions.",
                         httpCode = probe.code,
-                        testedModelId = testModelId
+                        testedModelId = wireTestModelId
                     )
                 } else {
                     ProviderErrorClassifier.classifyHttpError(
@@ -108,7 +107,8 @@ class CustomOpenAiProviderClient : AiProviderClient {
                         httpCode = probe.code,
                         errorBody = probe.body,
                         apiKey = trimmedKey,
-                        testedModelId = testModelId
+                        testedModelId = wireTestModelId,
+                        retryAfterMillis = probe.retryAfterMillis
                     )
                 }
             }
@@ -118,10 +118,12 @@ class CustomOpenAiProviderClient : AiProviderClient {
                 httpCode = modelsResponse.code,
                 errorBody = modelsResponse.body,
                 apiKey = trimmedKey,
-                testedModelId = testModelId
+                testedModelId = wireTestModelId ?: testModelId,
+                retryAfterMillis = modelsResponse.retryAfterMillis
             )
         } catch (t: Throwable) {
-            ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
+            if (t is CancellationException) throw t
+            ProviderErrorClassifier.classifyException(provider, t, trimmedKey, wireTestModelId ?: testModelId)
         }
     }
 
@@ -137,7 +139,9 @@ class CustomOpenAiProviderClient : AiProviderClient {
             HttpTransportHelper.validateEndpointUrl(rawUrl)
             OpenAiCompatibleSupport.fetchModels(rawUrl, apiKey)
         } catch (t: Throwable) {
-            Result.failure(t)
+            if (t is CancellationException) throw t
+            val safe = ProviderErrorClassifier.sanitizeErrorMessage(t.message, apiKey)
+            Result.failure(IllegalStateException(safe.ifBlank { "Error al consultar modelos del servidor personalizado" }))
         }
     }
 

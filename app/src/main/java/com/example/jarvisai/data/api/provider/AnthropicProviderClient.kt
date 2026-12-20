@@ -7,8 +7,10 @@ import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.Role
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -25,8 +27,8 @@ class AnthropicProviderClient(
 ) : AiProviderClient {
 
     companion object {
-        const val ANTHROPIC_VERSION = "2023-06-01"
-        private const val DEFAULT_VALIDATION_MODEL = "claude-3-5-sonnet-20241022"
+        const val ANTHROPIC_VERSION = "2026-10-21"
+        private const val DEFAULT_VALIDATION_MODEL = "claude-haiku-5-5"
     }
 
     override val provider: ModelProvider = ModelProvider.ANTHROPIC
@@ -129,7 +131,8 @@ class AnthropicProviderClient(
                         httpCode = msgResponse.code,
                         errorBody = msgResponse.body,
                         apiKey = trimmedKey,
-                        testedModelId = modelToTest
+                        testedModelId = modelToTest,
+                        retryAfterMillis = msgResponse.retryAfterMillis
                     )
                 }
             }
@@ -139,9 +142,11 @@ class AnthropicProviderClient(
                 httpCode = modelsResponse.code,
                 errorBody = modelsResponse.body,
                 apiKey = trimmedKey,
-                testedModelId = testModelId
+                testedModelId = testModelId,
+                retryAfterMillis = modelsResponse.retryAfterMillis
             )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
         }
     }
@@ -163,11 +168,19 @@ class AnthropicProviderClient(
                 if (models != null) Result.success(models)
                 else Result.failure(IllegalStateException("Formato de modelos Anthropic inválido"))
             } else {
-                val classified = ProviderErrorClassifier.classifyHttpError(provider, response.code, response.body, trimmedKey)
+                val classified = ProviderErrorClassifier.classifyHttpError(
+                    provider = provider,
+                    httpCode = response.code,
+                    errorBody = response.body,
+                    apiKey = trimmedKey,
+                    retryAfterMillis = response.retryAfterMillis
+                )
                 Result.failure(IllegalStateException(classified.message))
             }
         } catch (t: Throwable) {
-            Result.failure(t)
+            if (t is CancellationException) throw t
+            val safe = ProviderErrorClassifier.sanitizeErrorMessage(t.message, trimmedKey)
+            Result.failure(IllegalStateException(safe.ifBlank { "Error al consultar modelos de Anthropic" }))
         }
     }
 
@@ -188,7 +201,7 @@ class AnthropicProviderClient(
             put("model", model.id)
             put("stream", true)
             put("max_tokens", settings.maxTokens)
-            put("temperature", settings.temperature)
+            // Under anthropic-version 2026-10-21 (and Claude 4.7+/5.x), temperature/top_p/top_k are rejected with HTTP 400.
             if (settings.systemPrompt.isNotBlank()) {
                 put("system", settings.systemPrompt)
             }
@@ -231,72 +244,120 @@ class AnthropicProviderClient(
             put("messages", messagesArray)
         }.toString()
 
-        var connection: HttpURLConnection? = null
-        var reader: BufferedReader? = null
+        var attempt = 0
+        var emittedAny = false
 
-        try {
-            connection = (endpointUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                doInput = true
-                connectTimeout = 8000
-                readTimeout = 30000
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "text/event-stream")
-                authHeaders(apiKey).forEach { (k, v) -> setRequestProperty(k, v) }
-            }
+        while (true) {
+            var connection: HttpURLConnection? = null
+            var reader: BufferedReader? = null
+            var retryDelayMs: Long? = null
 
-            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(requestJson)
-                writer.flush()
-            }
+            try {
+                connection = (endpointUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    doInput = true
+                    connectTimeout = 8000
+                    readTimeout = 30000
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Accept", "text/event-stream")
+                    authHeaders(apiKey).forEach { (k, v) -> setRequestProperty(k, v) }
+                }
 
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: "HTTP $responseCode"
-                val classified = ProviderErrorClassifier.classifyHttpError(
-                    provider = provider,
-                    httpCode = responseCode,
-                    errorBody = errorBody,
-                    apiKey = apiKey,
-                    testedModelId = model.id
-                )
-                throw IllegalStateException("${classified.status.displayLabel} ($responseCode): ${classified.message}")
-            }
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(requestJson)
+                    writer.flush()
+                }
 
-            reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
-            var line: String?
-            while (currentCoroutineContext().isActive) {
-                line = reader.readLine() ?: break
-                val trimmed = line.trim()
-                if (trimmed.startsWith("data:")) {
-                    val payload = trimmed.removePrefix("data:").trim()
-                    if (payload.isNotEmpty() && payload != "[DONE]") {
-                        try {
-                            val json = JSONObject(payload)
-                            when (json.optString("type")) {
-                                "content_block_delta" -> {
-                                    val text = json.optJSONObject("delta")?.optString("text", "").orEmpty()
-                                    if (text.isNotEmpty()) emit(text)
-                                }
-                                "error" -> {
-                                    val errMsg = json.optJSONObject("error")?.optString("message").orEmpty()
-                                    throw IllegalStateException(
-                                        ProviderErrorClassifier.sanitizeErrorMessage(errMsg, apiKey)
-                                            .ifBlank { "Error de streaming en Anthropic" }
-                                    )
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) {
+                    val retryAfterMillis = HttpTransportHelper.parseRetryAfterMillis(
+                        connection.getHeaderField("Retry-After")
+                    )
+                    val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: "HTTP $responseCode"
+                    val classified = ProviderErrorClassifier.classifyHttpError(
+                        provider = provider,
+                        httpCode = responseCode,
+                        errorBody = errorBody,
+                        apiKey = apiKey,
+                        testedModelId = model.id,
+                        retryAfterMillis = retryAfterMillis
+                    )
+                    if (!emittedAny && classified.isRetryable && attempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS) {
+                        retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(attempt, retryAfterMillis)
+                    } else {
+                        throw IllegalStateException("${classified.status.displayLabel} ($responseCode): ${classified.message}")
+                    }
+                } else {
+                    reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
+                    var line: String?
+                    while (currentCoroutineContext().isActive) {
+                        line = reader.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed.startsWith("data:")) {
+                            val payload = trimmed.removePrefix("data:").trim()
+                            if (payload.isNotEmpty() && payload != "[DONE]") {
+                                try {
+                                    val json = JSONObject(payload)
+                                    when (json.optString("type")) {
+                                        "content_block_delta" -> {
+                                            val delta = json.optJSONObject("delta")
+                                            val text = if (delta != null && !delta.isNull("text")) {
+                                                delta.optString("text", "")
+                                            } else {
+                                                ""
+                                            }
+                                            if (text.isNotEmpty()) {
+                                                emittedAny = true
+                                                emit(text)
+                                            }
+                                        }
+                                        "error" -> {
+                                            val errMsg = json.optJSONObject("error")?.optString("message").orEmpty()
+                                            throw IllegalStateException(
+                                                ProviderErrorClassifier.sanitizeErrorMessage(errMsg, apiKey)
+                                                    .ifBlank { "Error de streaming en Anthropic" }
+                                            )
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is IllegalStateException) throw e
                                 }
                             }
-                        } catch (e: Exception) {
-                            if (e is IllegalStateException) throw e
                         }
                     }
+                    break
                 }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (!emittedAny && ProviderErrorClassifier.isRetryableException(t) && attempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS) {
+                    retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(attempt)
+                } else {
+                    val classified = if (t is IllegalStateException) {
+                        null
+                    } else {
+                        ProviderErrorClassifier.classifyException(provider, t, apiKey, model.id)
+                    }
+                    if (classified != null) {
+                        throw IllegalStateException(classified.message)
+                    }
+                    throw IllegalStateException(
+                        ProviderErrorClassifier.sanitizeErrorMessage(t.message, apiKey)
+                            .ifBlank { "Error al comunicarse con Anthropic." }
+                    )
+                }
+            } finally {
+                try { reader?.close() } catch (_: Exception) {}
+                connection?.disconnect()
             }
-        } finally {
-            try { reader?.close() } catch (_: Exception) {}
-            connection?.disconnect()
+
+            if (retryDelayMs != null) {
+                attempt++
+                delay(retryDelayMs)
+                continue
+            }
+            break
         }
     }.flowOn(Dispatchers.IO)
 }

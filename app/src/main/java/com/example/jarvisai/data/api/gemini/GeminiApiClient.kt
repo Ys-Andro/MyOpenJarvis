@@ -2,8 +2,13 @@ package com.example.jarvisai.data.api.gemini
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.jarvisai.data.api.provider.HttpTransportHelper
+import com.example.jarvisai.data.api.provider.ProviderErrorClassifier
+import com.example.jarvisai.domain.model.ModelProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -15,7 +20,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
-import java.net.URL
 
 class GeminiApiClient(
     private val baseUrl: String = BASE_URL
@@ -40,17 +44,21 @@ class GeminiApiClient(
         inlineData: GeminiInlineData? = null
     ): Flow<String> = flow {
         var currentConfig = config
-        var retried = false
+        var thinkingRetried = false
+        var transientAttempt = 0
+        var emittedAny = false
 
         while (true) {
             val endpoint = "$baseUrl/$modelName:streamGenerateContent?alt=sse"
+            val url = HttpTransportHelper.validateEndpointUrl(endpoint)
             val requestJson = GeminiJsonMapper.buildRequestBody(prompt, history, systemPrompt, currentConfig, inlineData, modelName)
 
             var connection: HttpURLConnection? = null
             var reader: BufferedReader? = null
+            var retryDelayMs: Long? = null
+            var retryImmediately = false
 
             try {
-                val url = URL(endpoint)
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
@@ -71,6 +79,9 @@ class GeminiApiClient(
 
                 val responseCode = connection.responseCode
                 if (responseCode !in 200..299) {
+                    val retryAfterMillis = HttpTransportHelper.parseRetryAfterMillis(
+                        connection.getHeaderField("Retry-After")
+                    )
                     val errorStream = connection.errorStream
                     val errorBody = errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $responseCode"
                     val isThinkingError = responseCode == 400 && (
@@ -80,49 +91,86 @@ class GeminiApiClient(
                         errorBody.contains("thinkingBudget", ignoreCase = true)
                     )
 
-                    if (!retried && isThinkingError && currentConfig.thinkingLevel != "low") {
-                        retried = true
+                    if (!thinkingRetried && !emittedAny && isThinkingError && currentConfig.thinkingLevel != "low") {
+                        thinkingRetried = true
                         currentConfig = currentConfig.copy(thinkingLevel = "low", thinkingBudget = null)
                         if (BuildConfig.DEBUG) {
-                            val safeBody = com.example.jarvisai.data.api.provider.ProviderErrorClassifier
-                                .sanitizeErrorMessage(errorBody, apiKey)
+                            val safeBody = ProviderErrorClassifier.sanitizeErrorMessage(errorBody, apiKey)
                             Log.w(TAG, "Retrying Gemini request with thinkingLevel='low' after rejection: $safeBody")
                         }
-                        connection.disconnect()
-                        continue
+                        retryImmediately = true
+                    } else {
+                        val classified = ProviderErrorClassifier.classifyHttpError(
+                            provider = ModelProvider.GEMINI,
+                            httpCode = responseCode,
+                            errorBody = errorBody,
+                            apiKey = apiKey,
+                            testedModelId = modelName,
+                            retryAfterMillis = retryAfterMillis
+                        )
+                        if (!emittedAny && classified.isRetryable && transientAttempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS) {
+                            retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(transientAttempt, retryAfterMillis)
+                        } else {
+                            val detailedError = ProviderErrorClassifier.sanitizeErrorMessage(
+                                parseErrorMessage(errorBody, responseCode),
+                                apiKey
+                            )
+                            if (BuildConfig.DEBUG) {
+                                Log.e(TAG, "Gemini API error ($responseCode): $detailedError")
+                            }
+                            throw IllegalStateException(detailedError)
+                        }
                     }
+                } else {
+                    reader = BufferedReader(InputStreamReader(connection.inputStream, "UTF-8"))
+                    var line: String?
 
-                    val detailedError = com.example.jarvisai.data.api.provider.ProviderErrorClassifier
-                        .sanitizeErrorMessage(parseErrorMessage(errorBody, responseCode), apiKey)
-                    if (BuildConfig.DEBUG) {
-                        Log.e(TAG, "Gemini API error ($responseCode): $detailedError")
-                    }
-                    throw IllegalStateException(detailedError)
-                }
-
-                reader = BufferedReader(InputStreamReader(connection.inputStream, "UTF-8"))
-                var line: String?
-
-                while (currentCoroutineContext().isActive) {
-                    line = reader.readLine() ?: break
-                    val trimmed = line.trim()
-                    if (trimmed.startsWith("data:")) {
-                        val jsonPayload = trimmed.removePrefix("data:").trim()
-                        if (jsonPayload.isNotEmpty() && jsonPayload != "[DONE]") {
-                            val token = GeminiJsonMapper.parseStreamChunk(jsonPayload)
-                            if (token.isNotEmpty()) {
-                                emit(token)
+                    while (currentCoroutineContext().isActive) {
+                        line = reader.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed.startsWith("data:")) {
+                            val jsonPayload = trimmed.removePrefix("data:").trim()
+                            if (jsonPayload.isNotEmpty() && jsonPayload != "[DONE]") {
+                                val token = GeminiJsonMapper.parseStreamChunk(jsonPayload)
+                                if (token.isNotEmpty()) {
+                                    emittedAny = true
+                                    emit(token)
+                                }
                             }
                         }
                     }
+                    break
                 }
-                break
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (!emittedAny && ProviderErrorClassifier.isRetryableException(t) &&
+                    transientAttempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS
+                ) {
+                    retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(transientAttempt)
+                } else {
+                    val safeMsg = if (t is IllegalStateException) {
+                        ProviderErrorClassifier.sanitizeErrorMessage(t.message, apiKey)
+                    } else {
+                        ProviderErrorClassifier.classifyException(ModelProvider.GEMINI, t, apiKey, modelName).message
+                    }
+                    throw IllegalStateException(safeMsg.ifBlank { "Error al comunicarse con Google Gemini." })
+                }
             } finally {
                 try {
                     reader?.close()
                 } catch (_: Exception) {}
                 connection?.disconnect()
             }
+
+            if (retryImmediately) {
+                continue
+            }
+            if (retryDelayMs != null) {
+                transientAttempt++
+                delay(retryDelayMs)
+                continue
+            }
+            break
         }
     }.flowOn(Dispatchers.IO)
 
@@ -138,7 +186,7 @@ class GeminiApiClient(
         var connection: HttpURLConnection? = null
         try {
             val endpoint = "$baseUrl/$modelName:generateContent"
-            val url = URL(endpoint)
+            val url = HttpTransportHelper.validateEndpointUrl(endpoint)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -169,34 +217,44 @@ class GeminiApiClient(
                 Result.success(true)
             } else {
                 val err = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                val detailedError = com.example.jarvisai.data.api.provider.ProviderErrorClassifier
-                    .sanitizeErrorMessage(parseErrorMessage(err, code), apiKey)
+                val detailedError = ProviderErrorClassifier.sanitizeErrorMessage(
+                    parseErrorMessage(err, code),
+                    apiKey
+                )
                 if (BuildConfig.DEBUG) {
                     Log.e(TAG, "Gemini API validation error ($code): $detailedError")
                 }
                 Result.failure(IllegalStateException(detailedError))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            if (e is CancellationException) throw e
+            val safe = ProviderErrorClassifier.classifyException(ModelProvider.GEMINI, e, apiKey, modelName).message
+            Result.failure(IllegalStateException(safe))
         } finally {
             connection?.disconnect()
         }
     }
 
     private fun parseErrorMessage(errorBody: String, httpCode: Int): String {
-        return try {
+        val message = try {
             val json = JSONObject(errorBody)
-            val errorObj = json.optJSONObject("error")
-            val message = errorObj?.optString("message") ?: ""
-            when (httpCode) {
-                400 -> if (message.isNotBlank()) "Solicitud inválida: $message" else "Solicitud inválida"
-                401, 403 -> "API Key no válida o sin permisos. Verifica tu clave de Gemini API."
-                429 -> "Límite de cuota excedido (Rate limit). Intenta de nuevo en unos momentos."
-                500, 503 -> "Servidor de Gemini no disponible temporalmente. Intenta más tarde."
-                else -> if (message.isNotBlank()) "Error de Gemini ($httpCode): $message" else "Error de Gemini ($httpCode)"
-            }
+            json.optJSONObject("error")?.optString("message").orEmpty()
         } catch (_: Exception) {
-            "Error HTTP $httpCode"
+            ""
+        }
+        return when (httpCode) {
+            400 -> if (message.isNotBlank()) "Solicitud inválida (400): $message" else "Solicitud inválida (HTTP 400)."
+            401 -> "API Key de Gemini no válida o expirada (HTTP 401)."
+            403 -> "La API Key no tiene permisos para este modelo o proyecto en Gemini (HTTP 403)."
+            404 -> if (message.isNotBlank()) "Modelo o endpoint no encontrado en Gemini (404): $message" else "Modelo o endpoint no encontrado en Gemini (HTTP 404)."
+            408 -> "Tiempo de espera agotado en Gemini (HTTP 408)."
+            413 -> "La solicitud o imagen supera el tamaño permitido por Gemini (HTTP 413)."
+            429 -> "Límite de cuota o solicitudes excedido en Gemini (HTTP 429). Intenta de nuevo en unos momentos."
+            500 -> "Error interno temporal en los servidores de Gemini (HTTP 500)."
+            502 -> "Puerta de enlace inválida en Gemini (HTTP 502)."
+            503 -> "Servidor de Gemini no disponible temporalmente (HTTP 503). Intenta más tarde."
+            504 -> "Tiempo de espera agotado en la puerta de enlace de Gemini (HTTP 504)."
+            else -> if (message.isNotBlank()) "Error de Gemini ($httpCode): $message" else "Error de Gemini (HTTP $httpCode)"
         }
     }
 }

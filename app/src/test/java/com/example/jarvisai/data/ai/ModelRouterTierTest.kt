@@ -52,6 +52,9 @@ class ModelRouterTierTest {
         override fun getFallbackEnabled(): Flow<Boolean> = flowOf(fallbackEnabled)
         override fun getFallbackProviderOrder(): Flow<List<String>> = flowOf(fallbackOrder)
         override fun getDiscoveredModelsByProvider(): Flow<Map<String, List<String>>> = flowOf(discoveredModels)
+        // Legacy manual routing tier suite — FREE-FIRST zero-cost enforcement is tested in FreeFirstOrchestrationTest
+        override fun getFreeFirstEnabled(): Flow<Boolean> = flowOf(false)
+        override fun getAutoSelectBestFreeModel(): Flow<Boolean> = flowOf(false)
     }
 
     @Test

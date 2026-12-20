@@ -91,14 +91,14 @@ class OpenAiSseAndCustomModelAuditTest {
     }
 
     @Test
-    fun customOpenAiClient_currentlySendsLiteralCustomPrefix_inChatRequest() = runBlocking {
+    fun customOpenAiClient_stripsCustomPrefix_inChatRequest() = runBlocking {
         responseContentType = "text/event-stream"
         responseBody = """data: {"choices":[{"delta":{"content":"ok"}}]}""" + "\n\ndata: [DONE]\n\n"
 
         val model = CloudAiModel(
-            id = "custom/default",
+            id = "custom/llama3.2:latest",
             provider = ModelProvider.CUSTOM_OPENAI,
-            name = "Custom Default",
+            name = "Custom Llama",
             description = "Endpoint local simulado"
         )
         OpenAiCompatibleSupport.streamChatCompletions(
@@ -112,23 +112,19 @@ class OpenAiSseAndCustomModelAuditTest {
             allowMultimodalForModel = false
         ).toList()
 
-        // Verifies the ACTUAL observed behavior (audit finding: prefix is NOT stripped)
         val parsedModel = org.json.JSONObject(lastRequestBody).getString("model")
-        assertEquals(
-            "Audit record: currently sends literal 'custom/default' in body",
-            "custom/default",
-            parsedModel
-        )
+        assertEquals("llama3.2:latest", parsedModel)
     }
 
     @Test
-    fun geminiProviderClient_modelsEndpoint_includesNonGenerateContentModels_auditCheck() = runBlocking {
+    fun geminiProviderClient_modelsEndpoint_filtersOutNonGenerateContentModels() = runBlocking {
         responseContentType = "application/json"
         responseBody = """
             {
               "models": [
-                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
-                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]}
+                {"name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/gemini-no-methods"}
               ]
             }
         """.trimIndent()
@@ -136,10 +132,10 @@ class OpenAiSseAndCustomModelAuditTest {
         val client = GeminiProviderClient(baseUrl = "http://127.0.0.1:$port")
         val result = client.validateApiKey("AIzaTestMockKey1234567890")
         assertEquals(ValidationStatus.VALID, result.status)
-        assertTrue(result.availableModels.contains("gemini-2.5-flash"))
-        // Audit check: verifies embedding model is currently NOT filtered out by supportedGenerationMethods
-        assertTrue(
-            "Audit finding: text-embedding-004 should ideally be filtered out; returned=${result.availableModels}",
+        assertTrue(result.availableModels.contains("gemini-3.6-flash"))
+        assertTrue(result.availableModels.contains("gemini-no-methods"))
+        assertFalse(
+            "Modelos solo de embeddings deben filtrarse; returned=${result.availableModels}",
             result.availableModels.contains("text-embedding-004")
         )
     }

@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.ModelAvailabilityStatus
+import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
 import com.example.jarvisai.ui.theme.JarvisAccentCyan
@@ -100,6 +101,9 @@ fun ModelSelectionBottomSheet(
     isProviderReady: (ModelProvider) -> Boolean,
     onConfigureKeysClick: () -> Unit,
     discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
+    freeFirstEnabled: Boolean = true,
+    autoSelectBestFreeModel: Boolean = true,
+    onToggleAutoSelectFree: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!isOpen) return
@@ -107,6 +111,7 @@ fun ModelSelectionBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var selectedProviderFilter by remember { mutableStateOf<ModelProvider?>(null) }
+    var freeOnlyFilter by remember { mutableStateOf(false) }
 
     val allModels = remember(discoveredModelsByProvider) {
         val base = if (SHOW_ADVANCED_PROVIDERS) {
@@ -130,15 +135,16 @@ fun ModelSelectionBottomSheet(
         CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)
     }
 
-    val filteredModels = remember(searchQuery, selectedProviderFilter, allModels) {
+    val filteredModels = remember(searchQuery, selectedProviderFilter, freeOnlyFilter, allModels) {
         allModels.filter { model ->
+            val matchesFree = !freeOnlyFilter || model.costTier == ModelCostTier.FREE
             val matchesProvider = selectedProviderFilter == null || model.provider == selectedProviderFilter
             val matchesSearch = searchQuery.isBlank() ||
                 model.id.contains(searchQuery, ignoreCase = true) ||
                 model.name.contains(searchQuery, ignoreCase = true) ||
                 model.provider.displayName.contains(searchQuery, ignoreCase = true) ||
                 model.description.contains(searchQuery, ignoreCase = true)
-            matchesProvider && matchesSearch
+            matchesFree && matchesProvider && matchesSearch
         }
     }
 
@@ -190,8 +196,56 @@ fun ModelSelectionBottomSheet(
                 // Category Filter Pills (Horizontal scroll)
                 ProviderFilterChipsRow(
                     selectedProvider = selectedProviderFilter,
-                    onSelectProvider = { selectedProviderFilter = it }
+                    freeOnlySelected = freeOnlyFilter,
+                    onSelectFreeOnly = {
+                        freeOnlyFilter = !freeOnlyFilter
+                        if (freeOnlyFilter) selectedProviderFilter = null
+                    },
+                    onSelectProvider = {
+                        selectedProviderFilter = it
+                        if (it != null) freeOnlyFilter = false
+                    }
                 )
+
+                if (freeFirstEnabled) {
+                    Surface(
+                        onClick = {
+                            onToggleAutoSelectFree(true)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisAccentGreen.copy(alpha = 0.1f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisAccentGreen.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (autoSelectBestFreeModel) {
+                                    "FREE-FIRST AUTO activo · elige el mejor modelo gratis por tarea"
+                                } else {
+                                    "FREE-FIRST activo · modelos DE PAGO/NO VERIFICADOS bloqueados"
+                                },
+                                color = JarvisAccentGreen,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!autoSelectBestFreeModel) {
+                                Text(
+                                    text = "USAR AUTO",
+                                    color = JarvisAccentCyan,
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -425,6 +479,8 @@ private fun TacticalSearchBar(
 @Composable
 private fun ProviderFilterChipsRow(
     selectedProvider: ModelProvider?,
+    freeOnlySelected: Boolean,
+    onSelectFreeOnly: () -> Unit,
     onSelectProvider: (ModelProvider?) -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -435,13 +491,25 @@ private fun ProviderFilterChipsRow(
             .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // "GRATIS" Chip
+        ProviderChip(
+            label = "GRATIS",
+            icon = Icons.Default.AutoAwesome,
+            isSelected = freeOnlySelected,
+            brandColor = JarvisAccentGreen,
+            onClick = onSelectFreeOnly
+        )
+
         // "TODOS" Chip
         ProviderChip(
             label = "TODOS",
             icon = Icons.Default.Layers,
-            isSelected = selectedProvider == null,
+            isSelected = selectedProvider == null && !freeOnlySelected,
             brandColor = JarvisAccentCyan,
-            onClick = { onSelectProvider(null) }
+            onClick = {
+                if (freeOnlySelected) onSelectFreeOnly()
+                onSelectProvider(null)
+            }
         )
 
         // Gemini Chip
@@ -828,6 +896,41 @@ private fun TacticalModelCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                val costBadgeColor = when (model.costTier) {
+                    ModelCostTier.FREE -> JarvisAccentGreen
+                    ModelCostTier.PAID -> JarvisAccentRed
+                    ModelCostTier.UNKNOWN -> JarvisAccentGold
+                    ModelCostTier.UNAVAILABLE -> JarvisAccentOrange
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 3.dp)
+                ) {
+                    Surface(
+                        color = costBadgeColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, costBadgeColor.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = model.costTier.displayLabel,
+                            color = costBadgeColor,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = "${model.costMetadata.quotaInfo} · Verif. ${model.costMetadata.lastVerifiedDate}",
+                        color = JarvisTextSecondary.copy(alpha = 0.8f),
+                        fontSize = 8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
                 if (model.knownRestrictions.isNotEmpty()) {
                     Text(
                         text = model.knownRestrictions.first(),
@@ -957,8 +1060,8 @@ private fun formatContextLength(tokens: Int): String = when {
 
 private fun getModelTags(model: CloudAiModel): List<String> = buildList {
     if (model.modalities.supportsText) add("Texto")
-    if (model.modalities.supportsImages) add("Imágenes")
-    if (model.modalities.supportsAudio) add("Audio")
-    if (model.modalities.supportsVideo) add("Vídeo")
+    if (model.modalities.supportsImages) add("Visión")
     if (model.generationCapabilities.supportsReasoning) add("Razonamiento")
+    if (model.generationCapabilities.supportsToolCalling) add("Tools")
+    if (model.generationCapabilities.supportsStructuredOutput) add("JSON")
 }

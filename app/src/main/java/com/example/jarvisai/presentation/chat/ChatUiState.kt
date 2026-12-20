@@ -2,10 +2,13 @@ package com.example.jarvisai.presentation.chat
 
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.Conversation
+import com.example.jarvisai.domain.model.FreeAlternativeSummary
 import com.example.jarvisai.domain.model.Message
+import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
+import com.example.jarvisai.domain.model.SelectionProfile
 
 /**
  * UI State for ChatScreen.
@@ -20,8 +23,13 @@ data class ChatUiState(
     val discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
     val fallbackEnabled: Boolean = true,
     val fallbackProviderOrder: List<String> = ModelRegistry.DEFAULT_FALLBACK_PROVIDER_ORDER,
+    val freeFirstEnabled: Boolean = true,
+    val autoSelectBestFreeModel: Boolean = true,
+    val selectionProfile: SelectionProfile = SelectionProfile.AUTO,
+    val freeAlternatives: List<FreeAlternativeSummary> = emptyList(),
     val isModelLoaded: Boolean = false,
     val activeExecutionInfo: ModelExecutionInfo? = null,
+    val lastExecutionInfo: ModelExecutionInfo? = null,
     val messageExecutionMap: Map<String, ModelExecutionInfo> = emptyMap(),
     val fallbackNoticeBanner: ModelExecutionInfo? = null,
     val inputPrompt: String = "",
@@ -51,7 +59,26 @@ data class ChatUiState(
     val isGenerating: Boolean get() = inferenceStatus is ChatInferenceStatus.Generating
 
     val isVisualSupportedByCurrentModel: Boolean
-        get() = CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)?.supportsImages == true
+        get() = if (freeFirstEnabled && autoSelectBestFreeModel) {
+            ModelRegistry.freeModels(SelectionProfile.VISION).any {
+                it.supportsImages && isProviderReady(it.provider)
+            } || CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)?.supportsImages == true
+        } else {
+            CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)?.supportsImages == true
+        }
+
+    fun hasAnyReadyFreeModel(): Boolean {
+        return ModelRegistry.ALL_MODELS.any {
+            it.costTier == ModelCostTier.FREE && !it.isDeprecated && isProviderReady(it.provider)
+        }
+    }
+
+    val isReadyToSend: Boolean
+        get() = if (freeFirstEnabled && autoSelectBestFreeModel) {
+            hasAnyReadyFreeModel() || isModelLoaded
+        } else {
+            isModelLoaded
+        }
 
     fun isProviderReady(provider: ModelProvider): Boolean {
         if (provider == ModelProvider.GEMINI) {

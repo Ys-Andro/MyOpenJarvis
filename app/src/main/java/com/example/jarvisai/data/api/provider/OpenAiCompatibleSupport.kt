@@ -7,8 +7,10 @@ import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.model.Role
 import com.example.jarvisai.domain.model.ValidationStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -21,6 +23,21 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 
 internal object OpenAiCompatibleSupport {
+
+    private val openAiReasoningModelRegex = Regex("^o[134](-.*)?$", RegexOption.IGNORE_CASE)
+
+    fun resolveWireModelId(provider: ModelProvider, modelId: String): String {
+        val trimmed = modelId.trim()
+        return if (provider == ModelProvider.CUSTOM_OPENAI) {
+            trimmed.removePrefix("custom/").trim()
+        } else {
+            trimmed
+        }
+    }
+
+    private fun isOpenAiReasoningModel(provider: ModelProvider, modelId: String): Boolean {
+        return provider == ModelProvider.OPENAI && openAiReasoningModelRegex.matches(modelId.trim())
+    }
 
     fun cleanHistoryContent(content: String): String {
         return content
@@ -64,7 +81,9 @@ internal object OpenAiCompatibleSupport {
                 Result.failure(IllegalStateException("HTTP ${response.code}"))
             }
         } catch (t: Throwable) {
-            Result.failure(t)
+            if (t is CancellationException) throw t
+            val safe = ProviderErrorClassifier.sanitizeErrorMessage(t.message, apiKey)
+            Result.failure(IllegalStateException(safe.ifBlank { "Error al consultar /models" }))
         }
     }
 
@@ -99,7 +118,8 @@ internal object OpenAiCompatibleSupport {
                     httpCode = response.code,
                     errorBody = response.body,
                     apiKey = trimmedKey,
-                    testedModelId = testModelId
+                    testedModelId = testModelId,
+                    retryAfterMillis = response.retryAfterMillis
                 )
             }
 
@@ -142,6 +162,7 @@ internal object OpenAiCompatibleSupport {
                 testedModelId = testModelId
             )
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ProviderErrorClassifier.classifyException(provider, t, trimmedKey, testModelId)
         }
     }
@@ -154,10 +175,15 @@ internal object OpenAiCompatibleSupport {
         extraHeaders: Map<String, String> = emptyMap()
     ): HttpResponsePayload {
         val cleanBase = baseUrl.trim().trimEnd('/')
+        val wireModelId = resolveWireModelId(provider, modelId)
         val body = JSONObject().apply {
-            put("model", modelId)
+            put("model", wireModelId)
             put("stream", false)
-            put("max_tokens", 1)
+            if (isOpenAiReasoningModel(provider, wireModelId)) {
+                put("max_completion_tokens", 1)
+            } else {
+                put("max_tokens", 1)
+            }
             put(
                 "messages",
                 JSONArray().put(
@@ -183,18 +209,25 @@ internal object OpenAiCompatibleSupport {
         allowMultimodalForModel: Boolean,
         imageBase64: String? = null,
         imageMimeType: String? = null,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        onResolvedModelId: ((String) -> Unit)? = null
     ): Flow<String> = flow {
         val cleanBase = baseUrl.trim().trimEnd('/')
         val endpoint = "$cleanBase/chat/completions"
         val endpointUrl = HttpTransportHelper.validateEndpointUrl(endpoint)
+        val wireModelId = resolveWireModelId(provider, model.id)
+        val isReasoning = isOpenAiReasoningModel(provider, wireModelId)
 
         val requestJson = JSONObject().apply {
-            put("model", model.id)
+            put("model", wireModelId)
             put("stream", true)
-            put("temperature", settings.temperature)
-            put("top_p", settings.topP)
-            put("max_tokens", settings.maxTokens)
+            if (isReasoning) {
+                put("max_completion_tokens", settings.maxTokens)
+            } else {
+                put("temperature", settings.temperature)
+                put("top_p", settings.topP)
+                put("max_tokens", settings.maxTokens)
+            }
 
             val messagesArray = JSONArray()
             if (settings.systemPrompt.isNotBlank()) {
@@ -239,75 +272,133 @@ internal object OpenAiCompatibleSupport {
             put("messages", messagesArray)
         }.toString()
 
-        var connection: HttpURLConnection? = null
-        var reader: BufferedReader? = null
+        var attempt = 0
+        var emittedAny = false
+        var lastReportedModelId: String? = null
 
-        try {
-            connection = (endpointUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                doInput = true
-                connectTimeout = 8000
-                readTimeout = 60000
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "text/event-stream")
-                buildAuthHeaders(apiKey, extraHeaders).forEach { (k, v) ->
-                    setRequestProperty(k, v)
-                }
-            }
+        while (true) {
+            var connection: HttpURLConnection? = null
+            var reader: BufferedReader? = null
+            var retryDelayMs: Long? = null
 
-            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(requestJson)
-                writer.flush()
-            }
-
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: "HTTP $responseCode"
-                val classified = ProviderErrorClassifier.classifyHttpError(
-                    provider = provider,
-                    httpCode = responseCode,
-                    errorBody = errorBody,
-                    apiKey = apiKey,
-                    testedModelId = model.id
-                )
-                throw IllegalStateException("${classified.status.displayLabel} ($responseCode): ${classified.message}")
-            }
-
-            reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
-            var line: String?
-            while (currentCoroutineContext().isActive) {
-                line = reader.readLine() ?: break
-                val trimmed = line.trim()
-                if (trimmed.startsWith("data:")) {
-                    val payload = trimmed.removePrefix("data:").trim()
-                    if (payload == "[DONE]") break
-                    if (payload.isNotEmpty()) {
-                        try {
-                            val json = JSONObject(payload)
-                            val choices = json.optJSONArray("choices")
-                            if (choices != null && choices.length() > 0) {
-                                val delta = choices.getJSONObject(0).optJSONObject("delta")
-                                val text = delta?.optString("content", "").orEmpty()
-                                if (text.isNotEmpty()) {
-                                    emit(text)
-                                }
-                            } else {
-                                val error = json.optJSONObject("error")?.optString("message")
-                                if (!error.isNullOrBlank()) {
-                                    throw IllegalStateException(ProviderErrorClassifier.sanitizeErrorMessage(error, apiKey))
-                                }
-                            }
-                        } catch (e: Exception) {
-                            if (e is IllegalStateException) throw e
-                        }
+            try {
+                connection = (endpointUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    doInput = true
+                    connectTimeout = 8000
+                    readTimeout = 60000
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Accept", "text/event-stream")
+                    buildAuthHeaders(apiKey, extraHeaders).forEach { (k, v) ->
+                        setRequestProperty(k, v)
                     }
                 }
+
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(requestJson)
+                    writer.flush()
+                }
+
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) {
+                    val retryAfterMillis = HttpTransportHelper.parseRetryAfterMillis(
+                        connection.getHeaderField("Retry-After")
+                    )
+                    val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: "HTTP $responseCode"
+                    val classified = ProviderErrorClassifier.classifyHttpError(
+                        provider = provider,
+                        httpCode = responseCode,
+                        errorBody = errorBody,
+                        apiKey = apiKey,
+                        testedModelId = wireModelId,
+                        retryAfterMillis = retryAfterMillis
+                    )
+                    if (!emittedAny && classified.isRetryable && attempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS) {
+                        retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(attempt, retryAfterMillis)
+                    } else {
+                        throw IllegalStateException("${classified.status.displayLabel} ($responseCode): ${classified.message}")
+                    }
+                } else {
+                    reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
+                    var line: String?
+                    while (currentCoroutineContext().isActive) {
+                        line = reader.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed.startsWith("data:")) {
+                            val payload = trimmed.removePrefix("data:").trim()
+                            if (payload == "[DONE]") break
+                            if (payload.isNotEmpty()) {
+                                try {
+                                    val json = JSONObject(payload)
+                                    if (onResolvedModelId != null && !json.isNull("model")) {
+                                        val reportedModel = json.optString("model", "").trim()
+                                        if (reportedModel.isNotEmpty() &&
+                                            !reportedModel.equals("null", ignoreCase = true) &&
+                                            reportedModel != lastReportedModelId
+                                        ) {
+                                            lastReportedModelId = reportedModel
+                                            onResolvedModelId(reportedModel)
+                                        }
+                                    }
+                                    val choices = json.optJSONArray("choices")
+                                    if (choices != null && choices.length() > 0) {
+                                        val delta = choices.getJSONObject(0).optJSONObject("delta")
+                                        val text = if (delta != null && !delta.isNull("content")) {
+                                            delta.optString("content", "")
+                                        } else {
+                                            ""
+                                        }
+                                        if (text.isNotEmpty()) {
+                                            emittedAny = true
+                                            emit(text)
+                                        }
+                                    } else {
+                                        val error = json.optJSONObject("error")?.optString("message")
+                                        if (!error.isNullOrBlank()) {
+                                            throw IllegalStateException(
+                                                ProviderErrorClassifier.sanitizeErrorMessage(error, apiKey)
+                                            )
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is IllegalStateException) throw e
+                                }
+                            }
+                        }
+                    }
+                    break
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (!emittedAny && ProviderErrorClassifier.isRetryableException(t) && attempt < HttpTransportHelper.MAX_RETRY_ATTEMPTS) {
+                    retryDelayMs = HttpTransportHelper.computeBackoffDelayMs(attempt)
+                } else {
+                    val classified = if (t is IllegalStateException) {
+                        null
+                    } else {
+                        ProviderErrorClassifier.classifyException(provider, t, apiKey, wireModelId)
+                    }
+                    if (classified != null) {
+                        throw IllegalStateException(classified.message)
+                    }
+                    throw IllegalStateException(
+                        ProviderErrorClassifier.sanitizeErrorMessage(t.message, apiKey)
+                            .ifBlank { "Error al comunicarse con ${provider.displayName}." }
+                    )
+                }
+            } finally {
+                try { reader?.close() } catch (_: Exception) {}
+                connection?.disconnect()
             }
-        } finally {
-            try { reader?.close() } catch (_: Exception) {}
-            connection?.disconnect()
+
+            if (retryDelayMs != null) {
+                attempt++
+                delay(retryDelayMs)
+                continue
+            }
+            break
         }
     }.flowOn(Dispatchers.IO)
 }

@@ -46,4 +46,25 @@ interface AiProviderClient {
         imageBase64: String? = null,
         imageMimeType: String? = null
     ): Flow<String>
+
+    fun streamCompletionWithMetadata(
+        apiKey: String,
+        model: CloudAiModel,
+        prompt: String,
+        history: List<Message>,
+        settings: GenerationSettings,
+        customBaseUrl: String? = null,
+        imageBase64: String? = null,
+        imageMimeType: String? = null,
+        onResolvedModelId: ((String) -> Unit)? = null
+    ): Flow<String> = streamCompletion(
+        apiKey = apiKey,
+        model = model,
+        prompt = prompt,
+        history = history,
+        settings = settings,
+        customBaseUrl = customBaseUrl,
+        imageBase64 = imageBase64,
+        imageMimeType = imageMimeType
+    )
 }

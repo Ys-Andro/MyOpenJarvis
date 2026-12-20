@@ -15,6 +15,7 @@ import com.example.jarvisai.domain.model.ProviderConnectionState
 import com.example.jarvisai.domain.model.ProviderValidationResult
 import com.example.jarvisai.domain.repository.ISettingsRepository
 import com.example.jarvisai.domain.repository.ITtsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -242,7 +243,7 @@ class ModelsViewModel(
                     val geminiFromMap = keysMap["gemini"]
                     state.copy(
                         providerApiKeys = keysMap,
-                        apiKey = geminiFromMap ?: state.apiKey
+                        apiKey = geminiFromMap
                     )
                 }
                 syncConnectionStates()
@@ -412,8 +413,13 @@ class ModelsViewModel(
                 validatingProviderIds.remove(normalizedId)
                 syncConnectionStates()
 
+                val retryHint = if (!result.isValid && result.isRetryable) {
+                    " (error temporal; puedes reintentar)"
+                } else {
+                    ""
+                }
                 val safeMessage = ProviderErrorClassifier.sanitizeErrorMessage(
-                    "${result.provider.displayName}: ${result.status.displayLabel} — ${result.message}",
+                    "${result.provider.displayName}: ${result.status.displayLabel} — ${result.message}$retryHint",
                     effectiveKey
                 )
                 _uiState.update {
@@ -424,14 +430,23 @@ class ModelsViewModel(
                     }
                 }
             } catch (t: Throwable) {
+                if (t is CancellationException) {
+                    validatingProviderIds.remove(normalizedId)
+                    syncConnectionStates()
+                    throw t
+                }
                 validatingProviderIds.remove(normalizedId)
                 val provider = providerClientRegistry.resolveProvider(normalizedId) ?: ModelProvider.CUSTOM_OPENAI
                 val classified = ProviderErrorClassifier.classifyException(provider, t, effectiveKey, testModelId)
                 lastValidationByProvider[normalizedId] = classified
                 syncConnectionStates()
+                val safeErr = ProviderErrorClassifier.sanitizeErrorMessage(
+                    "${provider.displayName}: ${classified.status.displayLabel} — ${classified.message}",
+                    effectiveKey
+                )
                 _uiState.update {
                     it.copy(
-                        errorMessage = "${provider.displayName}: ${classified.status.displayLabel} — ${classified.message}",
+                        errorMessage = safeErr,
                         statusMessage = null
                     )
                 }
