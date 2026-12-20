@@ -1,11 +1,16 @@
 package com.example.jarvisai.presentation.chat
 
+import com.example.jarvisai.data.action.ActionRequest
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.Conversation
+import com.example.jarvisai.domain.model.GenerationSettings
 import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
+import com.example.jarvisai.domain.model.UserProfile
+import com.example.jarvisai.domain.visual.LiveVisualState
+import com.example.jarvisai.domain.voice.LiveVoiceSessionState
 
 /**
  * UI State for ChatScreen.
@@ -38,14 +43,14 @@ data class ChatUiState(
     val tokensPerSecond: Float = 0f,
     val totalDocumentsLearned: Int = 0,
     val totalMemoriesCount: Int = 0,
-    val settings: com.example.jarvisai.domain.model.GenerationSettings = com.example.jarvisai.domain.model.GenerationSettings(),
-    val userProfile: com.example.jarvisai.domain.model.UserProfile = com.example.jarvisai.domain.model.UserProfile(),
-    val pendingActionConfirmation: com.example.jarvisai.data.action.ActionRequest? = null,
+    val settings: GenerationSettings = GenerationSettings(),
+    val userProfile: UserProfile = UserProfile(),
+    val pendingActionConfirmation: ActionRequest? = null,
     val pendingActionJson: String? = null,
     val showLiveModeDialog: Boolean = false,
     val isLiveModeActive: Boolean = false,
-    val liveVoiceState: com.example.jarvisai.domain.voice.LiveVoiceSessionState = com.example.jarvisai.domain.voice.LiveVoiceSessionState(),
-    val liveVisualState: com.example.jarvisai.domain.visual.LiveVisualState = com.example.jarvisai.domain.visual.LiveVisualState.Off,
+    val liveVoiceState: LiveVoiceSessionState = LiveVoiceSessionState(),
+    val liveVisualState: LiveVisualState = LiveVisualState.Off,
     val errorMessage: String? = null
 ) {
     val isGenerating: Boolean get() = inferenceStatus is ChatInferenceStatus.Generating
@@ -53,26 +58,12 @@ data class ChatUiState(
     val isVisualSupportedByCurrentModel: Boolean
         get() = CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)?.supportsImages == true
 
-    fun isProviderReady(provider: ModelProvider): Boolean {
-        if (provider == ModelProvider.GEMINI) {
-            val provKey = providerApiKeys["gemini"]
-            val buildKey = if (com.example.BuildConfig.DEBUG) {
-                try {
-                    com.example.BuildConfig.GEMINI_API_KEY
-                } catch (_: Throwable) {
-                    ""
-                }
-            } else {
-                ""
-            }
-            return !provKey.isNullOrBlank() || (buildKey.isNotBlank() && buildKey != "DEFAULT_API_KEY")
-        }
-        if (provider == ModelProvider.CUSTOM_OPENAI) {
-            return !customOpenAiEndpoint.isNullOrBlank()
-        }
-        val key = providerApiKeys[provider.id.lowercase()]
-        return !key.isNullOrBlank()
-    }
+    fun isProviderReady(provider: ModelProvider): Boolean =
+        ChatProviderStatusHelper.isProviderConfigured(
+            provider = provider,
+            providerKeys = providerApiKeys,
+            customEndpoint = customOpenAiEndpoint
+        )
 }
 
 sealed interface ChatInferenceStatus {

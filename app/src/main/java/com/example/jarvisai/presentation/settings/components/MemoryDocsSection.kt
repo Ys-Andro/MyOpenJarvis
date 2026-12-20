@@ -1,44 +1,40 @@
 package com.example.jarvisai.presentation.settings.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.jarvisai.ui.theme.JarvisBackground
+import com.example.jarvisai.presentation.components.JarvisIconBadge
 import com.example.jarvisai.ui.theme.JarvisBorder
 import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisPrimaryLight
+import com.example.jarvisai.ui.theme.JarvisRadii
+import com.example.jarvisai.ui.theme.JarvisSizes
+import com.example.jarvisai.ui.theme.JarvisSpacing
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
-import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
+import com.example.jarvisai.ui.theme.JarvisTextTertiary
 
 @Composable
 fun MemoryDocsSection(
@@ -48,22 +44,18 @@ fun MemoryDocsSection(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
     ) {
-        KnowledgeCard(
-            title = "Notas y Recuerdos",
-            tag = "MEMORIA",
-            description = "Guarda datos importantes, nombres y preferencias para que el asistente los tenga en cuenta al responderte.",
-            buttonText = "VER NOTAS Y RECUERDOS",
+        KnowledgeRow(
+            title = "Notas y recuerdos",
+            description = "Datos importantes y preferencias que Jarvis tiene presentes al responder.",
             icon = Icons.Default.Psychology,
             onClick = onNavigateToMemory
         )
 
-        KnowledgeCard(
-            title = "Documentos Compartidos",
-            tag = "DOCUMENTOS",
-            description = "Gestiona archivos de texto o PDF compartidos para hacer consultas sobre su contenido.",
-            buttonText = "VER DOCUMENTOS",
+        KnowledgeRow(
+            title = "Documentos",
+            description = "Archivos PDF, Word o TXT guardados para consultar en tus chats.",
             icon = Icons.Default.Description,
             onClick = onNavigateToDocuments
         )
@@ -71,112 +63,53 @@ fun MemoryDocsSection(
 }
 
 @Composable
-private fun KnowledgeCard(
+private fun KnowledgeRow(
     title: String,
-    tag: String,
     description: String,
-    buttonText: String,
     icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
-    Box(
-        modifier = modifier
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(JarvisRadii.sm),
+        color = JarvisSurfaceElevated,
+        border = BorderStroke(JarvisSizes.border, JarvisBorder),
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(JarvisSurfaceElevated)
-            .border(1.dp, JarvisBorder, RoundedCornerShape(12.dp))
-            .padding(14.dp)
+            .heightIn(min = 64.dp)
     ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(JarvisPrimary.copy(alpha = 0.15f))
-                            .border(1.dp, JarvisPrimary.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = JarvisPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Text(
-                        text = title,
-                        color = JarvisTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-
-                Surface(
-                    color = JarvisSurfaceVariant,
-                    shape = RoundedCornerShape(4.dp),
-                    border = androidx.compose.foundation.BorderStroke(0.5.dp, JarvisBorder)
-                ) {
-                    Text(
-                        text = tag,
-                        color = JarvisPrimaryLight,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = description,
-                color = JarvisTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = JarvisSpacing.md, vertical = JarvisSpacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            JarvisIconBadge(
+                icon = icon,
+                tint = JarvisPrimary,
+                size = 36.dp,
+                iconSize = 18.dp
             )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onClick,
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = JarvisPrimary,
-                    contentColor = JarvisBackground
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = buttonText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+            Spacer(modifier = Modifier.width(JarvisSpacing.md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = JarvisTextPrimary
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JarvisTextSecondary
+                )
             }
+            Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Abrir $title",
+                tint = JarvisTextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

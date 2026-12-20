@@ -1,14 +1,6 @@
 package com.example.jarvisai.presentation.settings.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,45 +8,42 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.GenerationSettings
+import com.example.jarvisai.presentation.components.JarvisPrimaryButton
+import com.example.jarvisai.presentation.components.JarvisSectionLabel
+import com.example.jarvisai.presentation.components.JarvisStatusPill
+import com.example.jarvisai.presentation.components.jarvisSliderColors
+import com.example.jarvisai.presentation.components.jarvisSwitchColors
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
-import com.example.jarvisai.ui.theme.JarvisBackground
 import com.example.jarvisai.ui.theme.JarvisBorder
+import com.example.jarvisai.ui.theme.JarvisMonoFont
 import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisPrimaryDark
-import com.example.jarvisai.ui.theme.JarvisPrimaryLight
+import com.example.jarvisai.ui.theme.JarvisRadii
+import com.example.jarvisai.ui.theme.JarvisSizes
+import com.example.jarvisai.ui.theme.JarvisSpacing
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
 import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
+import com.example.jarvisai.ui.theme.JarvisTextTertiary
+import kotlin.math.abs
 
 data class VoiceOption(
     val id: String,
@@ -66,9 +55,9 @@ data class VoiceOption(
 val VOICE_OPTIONS = listOf(
     VoiceOption(
         id = "",
-        title = "Voz del sistema (Predeterminada)",
-        tag = "DEFECTO",
-        description = "Utiliza la voz configurada por defecto en tu teléfono."
+        title = "Voz del sistema",
+        tag = "Predet.",
+        description = "Utiliza la voz configurada en tu dispositivo."
     ),
     VoiceOption(
         id = "es-es-x-eee#male_1-local",
@@ -113,95 +102,76 @@ fun VoiceSettingsSection(
     onTestVoice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Auto TTS Toggle Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(JarvisSurfaceElevated)
-                .border(1.dp, JarvisBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)
+    ) {
+        // Auto TTS toggle
+        Surface(
+            shape = RoundedCornerShape(JarvisRadii.sm),
+            color = JarvisSurfaceElevated,
+            border = BorderStroke(JarvisSizes.border, JarvisBorder),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = JarvisSpacing.md, vertical = JarvisSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Lectura en voz alta",
-                        color = JarvisTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleSmall,
+                        color = JarvisTextPrimary
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Escucha las respuestas leídas automáticamente al terminar.",
-                        color = JarvisTextSecondary,
-                        fontSize = 11.sp
+                        text = "Reproduce automáticamente cada respuesta al terminar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JarvisTextSecondary
                     )
                 }
-
                 Switch(
                     checked = settings.autoTts,
                     onCheckedChange = onUpdateAutoTts,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF001F28),
-                        checkedTrackColor = JarvisPrimary,
-                        uncheckedThumbColor = JarvisTextSecondary,
-                        uncheckedTrackColor = JarvisSurfaceVariant
-                    ),
+                    colors = jarvisSwitchColors(),
                     modifier = Modifier.testTag("auto_tts_switch")
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Preset Tones Row
-        Text(
-            text = "TONOS RÁPIDOS",
-            color = JarvisTextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 0.8.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
+        // Tone presets
+        JarvisSectionLabel(title = "Tonos rápidos")
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
         ) {
             VOICE_PRESETS.forEach { preset ->
-                val isSelected = (settings.ttsPitch - preset.pitch).let { kotlin.math.abs(it) < 0.04f } &&
-                        (settings.ttsSpeed - preset.speed).let { kotlin.math.abs(it) < 0.06f }
+                val isSelected = abs(settings.ttsPitch - preset.pitch) < 0.04f &&
+                    abs(settings.ttsSpeed - preset.speed) < 0.06f
 
-                Box(
+                Surface(
+                    onClick = {
+                        onUpdatePitch(preset.pitch)
+                        onUpdateSpeed(preset.speed)
+                    },
+                    shape = RoundedCornerShape(JarvisRadii.sm),
+                    color = if (isSelected) JarvisPrimary.copy(alpha = 0.14f) else JarvisSurfaceElevated,
+                    border = BorderStroke(
+                        JarvisSizes.border,
+                        if (isSelected) JarvisPrimary else JarvisBorder
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) JarvisPrimary.copy(alpha = 0.15f) else JarvisSurfaceElevated)
-                        .border(
-                            1.dp,
-                            if (isSelected) JarvisPrimary else JarvisBorder,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .clickable {
-                            onUpdatePitch(preset.pitch)
-                            onUpdateSpeed(preset.speed)
-                        }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+                        .heightIn(min = JarvisSizes.minTouchTarget)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = preset.label,
-                            color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isSelected) JarvisPrimary else JarvisTextSecondary,
+                            fontSize = 12.sp,
                             maxLines = 1
                         )
                     }
@@ -209,60 +179,86 @@ fun VoiceSettingsSection(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Voice Profile Options
-        Text(
-            text = "VOCES DISPONIBLES",
-            color = JarvisTextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 0.8.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Voice selection
+        JarvisSectionLabel(title = "Voces disponibles")
+        Column(verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)) {
             VOICE_OPTIONS.forEach { voice ->
                 val isSelected = settings.androidVoiceName == voice.id
-                VoiceOptionCard(
-                    voice = voice,
-                    isSelected = isSelected,
-                    onSelect = { onUpdateVoiceName(voice.id) }
-                )
+                Surface(
+                    onClick = { onUpdateVoiceName(voice.id) },
+                    shape = RoundedCornerShape(JarvisRadii.sm),
+                    color = if (isSelected) JarvisPrimary.copy(alpha = 0.1f) else JarvisSurfaceElevated,
+                    border = BorderStroke(
+                        if (isSelected) JarvisSizes.borderActive else JarvisSizes.border,
+                        if (isSelected) JarvisPrimary else JarvisBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = JarvisSpacing.md, vertical = JarvisSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+                            ) {
+                                Text(
+                                    text = voice.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isSelected) JarvisPrimary else JarvisTextPrimary
+                                )
+                                Text(
+                                    text = voice.tag,
+                                    fontFamily = JarvisMonoFont,
+                                    fontSize = 10.sp,
+                                    color = JarvisTextTertiary
+                                )
+                            }
+                            Text(
+                                text = voice.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JarvisTextSecondary
+                            )
+                        }
+                        if (isSelected) {
+                            JarvisStatusPill(text = "Activa", color = JarvisAccentGreen)
+                        }
+                    }
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Pitch & Speed Sliders
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(JarvisSurfaceElevated)
-                .border(1.dp, JarvisBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp)
+        // Pitch & speed sliders
+        Surface(
+            shape = RoundedCornerShape(JarvisRadii.sm),
+            color = JarvisSurfaceElevated,
+            border = BorderStroke(JarvisSizes.border, JarvisBorder),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column {
-                // Pitch slider
+            Column(
+                modifier = Modifier.padding(JarvisSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Tono (Grave / Agudo)",
-                        color = JarvisTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "Tono",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = JarvisTextPrimary
                     )
                     Text(
                         text = String.format("%.2fx", settings.ttsPitch),
-                        color = JarvisPrimary,
+                        fontFamily = JarvisMonoFont,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontWeight = FontWeight.SemiBold,
+                        color = JarvisPrimary
                     )
                 }
                 Slider(
@@ -270,33 +266,25 @@ fun VoiceSettingsSection(
                     onValueChange = onUpdatePitch,
                     valueRange = 0.5f..1.5f,
                     steps = 10,
-                    colors = SliderDefaults.colors(
-                        thumbColor = JarvisPrimary,
-                        activeTrackColor = JarvisPrimary,
-                        inactiveTrackColor = JarvisSurfaceVariant
-                    )
+                    colors = jarvisSliderColors()
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Speed slider
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Velocidad de Lectura",
-                        color = JarvisTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "Velocidad",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = JarvisTextPrimary
                     )
                     Text(
                         text = String.format("%.2fx", settings.ttsSpeed),
-                        color = JarvisPrimary,
+                        fontFamily = JarvisMonoFont,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontWeight = FontWeight.SemiBold,
+                        color = JarvisPrimary
                     )
                 }
                 Slider(
@@ -304,127 +292,18 @@ fun VoiceSettingsSection(
                     onValueChange = onUpdateSpeed,
                     valueRange = 0.5f..2.0f,
                     steps = 15,
-                    colors = SliderDefaults.colors(
-                        thumbColor = JarvisPrimary,
-                        activeTrackColor = JarvisPrimary,
-                        inactiveTrackColor = JarvisSurfaceVariant
-                    )
+                    colors = jarvisSliderColors()
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Audition / Test Voice Button
-        Button(
+        JarvisPrimaryButton(
+            text = "Probar voz",
+            icon = Icons.AutoMirrored.Filled.VolumeUp,
             onClick = onTestVoice,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .testTag("test_voice_button"),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = JarvisPrimary,
-                contentColor = JarvisBackground
-            ),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "PROBAR VOZ",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.5.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceOptionCard(
-    voice: VoiceOption,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val borderColor = if (isSelected) JarvisPrimary else JarvisBorder
-    val bg = if (isSelected) JarvisPrimary.copy(alpha = 0.12f) else JarvisSurfaceElevated
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable { onSelect() }
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = voice.title,
-                        color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-
-                    Surface(
-                        color = JarvisSurfaceVariant,
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(
-                            text = voice.tag,
-                            color = JarvisPrimaryLight,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = voice.description,
-                    color = JarvisTextSecondary,
-                    fontSize = 10.sp
-                )
-            }
-
-            if (isSelected) {
-                Surface(
-                    color = JarvisAccentGreen.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(4.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, JarvisAccentGreen)
-                ) {
-                    Text(
-                        text = "ACTIVA",
-                        color = JarvisAccentGreen,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
+                .testTag("test_voice_button")
+        )
     }
 }

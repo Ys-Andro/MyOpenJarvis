@@ -1,37 +1,77 @@
 package com.example.jarvisai.presentation.agent
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.jarvisai.data.agent.TaskStatus
+import com.example.jarvisai.presentation.chat.components.ActionConfirmationDialog
 import com.example.jarvisai.presentation.chat.components.SimpleMarkdownText
-import com.example.jarvisai.ui.theme.*
+import com.example.jarvisai.presentation.components.JarvisCard
+import com.example.jarvisai.presentation.components.JarvisEmptyState
+import com.example.jarvisai.presentation.components.JarvisSectionLabel
+import com.example.jarvisai.presentation.components.JarvisStatusPill
+import com.example.jarvisai.presentation.components.JarvisSubtleDivider
+import com.example.jarvisai.presentation.components.JarvisTopAppBar
+import com.example.jarvisai.presentation.components.jarvisOutlinedFieldColors
+import com.example.jarvisai.ui.theme.JarvisAccentCyan
+import com.example.jarvisai.ui.theme.JarvisAccentGreen
+import com.example.jarvisai.ui.theme.JarvisAccentOrange
+import com.example.jarvisai.ui.theme.JarvisAccentRed
+import com.example.jarvisai.ui.theme.JarvisBackground
+import com.example.jarvisai.ui.theme.JarvisOnPrimary
+import com.example.jarvisai.ui.theme.JarvisPrimary
+import com.example.jarvisai.ui.theme.JarvisRadii
+import com.example.jarvisai.ui.theme.JarvisSizes
+import com.example.jarvisai.ui.theme.JarvisSpacing
+import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
+import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
+import com.example.jarvisai.ui.theme.JarvisTextPrimary
+import com.example.jarvisai.ui.theme.JarvisTextSecondary
+import com.example.jarvisai.ui.theme.JarvisTextTertiary
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutonomousAgentPlannerScreen(
     viewModel: AutonomousAgentPlannerViewModel,
@@ -48,358 +88,235 @@ fun AutonomousAgentPlannerScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(JarvisBackground),
         containerColor = JarvisBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = JarvisPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "PLANIFICADOR AGÉNTICO",
-                                color = JarvisPrimary,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = "Razonamiento autónomo y resolución compleja",
-                                color = JarvisTextSecondary,
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver",
-                            tint = JarvisPrimary
-                        )
-                    }
-                },
+            JarvisTopAppBar(
+                title = "Planificador",
+                subtitle = "Divide objetivos complejos en pasos",
+                onBackClick = onBackClick,
                 actions = {
                     if (uiState.finalSynthesis != null || uiState.tasks.isNotEmpty()) {
                         IconButton(onClick = { viewModel.resetPlan() }) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Reiniciar",
+                                contentDescription = "Reiniciar plan",
                                 tint = JarvisTextSecondary
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisSurface)
+                }
             )
         }
     ) { paddingValues ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(paddingValues),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Goal Input Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = JarvisSurfaceVariant,
-                border = BorderStroke(1.dp, JarvisBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = JarvisSpacing.maxContentWidth)
+                    .padding(horizontal = JarvisSpacing.screenHorizontal, vertical = JarvisSpacing.screenVertical),
+                verticalArrangement = Arrangement.spacedBy(JarvisSpacing.lg)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Goal Input Card
+                JarvisCard(
+                    containerColor = JarvisSurfaceElevated,
+                    contentPadding = PaddingValues(JarvisSpacing.md)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = JarvisAccentCyan,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "OBJETIVO O MISIÓN ABSTRACTA",
-                            color = JarvisAccentCyan,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)) {
+                        JarvisSectionLabel(title = "Objetivo")
 
-                    OutlinedTextField(
-                        value = uiState.goalInput,
-                        onValueChange = viewModel::onGoalInputChange,
-                        placeholder = {
-                            Text(
-                                text = "Ej. 'Organiza un viaje de fin de semana dentro de mi presupuesto' o 'Diseña una estrategia para mi app'...",
-                                color = JarvisTextSecondary,
-                                fontSize = 12.sp
-                            )
-                        },
+                        OutlinedTextField(
+                            value = uiState.goalInput,
+                            onValueChange = viewModel::onGoalInputChange,
+                            placeholder = {
+                                Text(
+                                    text = "Ej. «Organiza un viaje de fin de semana dentro de mi presupuesto»",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 96.dp),
+                            shape = RoundedCornerShape(JarvisRadii.sm),
+                            colors = jarvisOutlinedFieldColors(),
+                            enabled = !uiState.isExecuting
+                        )
+
+                        Button(
+                            onClick = { viewModel.startAutonomousExecution() },
+                            enabled = uiState.goalInput.trim().isNotEmpty() && !uiState.isExecuting,
+                            shape = RoundedCornerShape(JarvisRadii.sm),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = JarvisPrimary,
+                                contentColor = JarvisOnPrimary,
+                                disabledContainerColor = JarvisSurfaceVariant,
+                                disabledContentColor = JarvisTextTertiary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = JarvisSizes.buttonHeight)
+                        ) {
+                            if (uiState.isExecuting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = JarvisOnPrimary
+                                )
+                                Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                                Text(
+                                    text = "Ejecutando plan...",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                                Text(
+                                    text = "Generar y ejecutar plan",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.tasks.isNotEmpty()) {
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 90.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = JarvisPrimary,
-                            unfocusedBorderColor = JarvisBorder,
-                            focusedContainerColor = JarvisSurface,
-                            unfocusedContainerColor = JarvisSurface,
-                            focusedTextColor = JarvisTextPrimary,
-                            unfocusedTextColor = JarvisTextPrimary
-                        ),
-                        enabled = !uiState.isExecuting
-                    )
-
-                    Button(
-                        onClick = { viewModel.startAutonomousExecution() },
-                        enabled = uiState.goalInput.trim().isNotEmpty() && !uiState.isExecuting,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = JarvisPrimary),
-                        modifier = Modifier.fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
                     ) {
-                        if (uiState.isExecuting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = JarvisBackground
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "EJECUTANDO PLANIFICACIÓN AGÉNTICA...",
-                                color = JarvisBackground,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                tint = JarvisBackground,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "INICIAR AGENTE AUTÓNOMO",
-                                color = JarvisBackground,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Steps & Execution Pipeline
-            if (uiState.tasks.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item {
-                        Text(
-                            text = "FLUJO COGNITIVO Y TAREAS AGÉNTICAS",
-                            color = JarvisTextTertiary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-
-                    items(uiState.tasks) { task ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = JarvisSurface,
-                            border = BorderStroke(1.dp, JarvisBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when (task.status) {
-                                                com.example.jarvisai.data.agent.TaskStatus.COMPLETED -> JarvisAccentGreen.copy(alpha = 0.2f)
-                                                com.example.jarvisai.data.agent.TaskStatus.RUNNING -> JarvisAccentCyan.copy(alpha = 0.2f)
-                                                com.example.jarvisai.data.agent.TaskStatus.WAITING_CONFIRMATION -> JarvisAccentOrange.copy(alpha = 0.25f)
-                                                com.example.jarvisai.data.agent.TaskStatus.FAILED -> JarvisAccentRed.copy(alpha = 0.2f)
-                                                else -> JarvisSurfaceVariant
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (task.status == com.example.jarvisai.data.agent.TaskStatus.COMPLETED) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = JarvisAccentGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    } else if (task.status == com.example.jarvisai.data.agent.TaskStatus.RUNNING) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                            color = JarvisAccentCyan
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(JarvisTextTertiary)
-                                        )
-                                    }
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = task.title,
-                                            color = JarvisTextPrimary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                        Text(
-                                            text = task.status.name,
-                                            color = when (task.status) {
-                                                com.example.jarvisai.data.agent.TaskStatus.COMPLETED -> JarvisAccentGreen
-                                                com.example.jarvisai.data.agent.TaskStatus.RUNNING -> JarvisAccentCyan
-                                                com.example.jarvisai.data.agent.TaskStatus.WAITING_CONFIRMATION -> JarvisAccentOrange
-                                                com.example.jarvisai.data.agent.TaskStatus.FAILED -> JarvisAccentRed
-                                                else -> JarvisTextTertiary
-                                            },
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Text(
-                                        text = task.error ?: task.outputResult ?: task.description,
-                                        color = if (task.error != null) JarvisAccentRed else JarvisTextSecondary,
-                                        fontSize = 10.5.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Final Synthesis Result Box
-                    uiState.finalSynthesis?.let { synthesis ->
                         item {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = JarvisSurfaceVariant,
-                                border = BorderStroke(1.5.dp, JarvisPrimary)
+                            JarvisSectionLabel(title = "Pasos del plan")
+                        }
+
+                        items(uiState.tasks) { task ->
+                            val (statusLabel, statusColor) = taskStatusPresentation(task.status)
+                            JarvisCard(
+                                contentPadding = PaddingValues(JarvisSpacing.md)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.md)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Psychology,
-                                            contentDescription = null,
-                                            tint = JarvisPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "SOLUCIÓN AGÉNTICA ÓPTIMA",
-                                            color = JarvisPrimary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            letterSpacing = 1.sp
-                                        )
+                                        when (task.status) {
+                                            TaskStatus.COMPLETED -> Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = statusColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            TaskStatus.RUNNING -> CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = statusColor
+                                            )
+                                            else -> Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(statusColor)
+                                            )
+                                        }
                                     }
 
-                                    HorizontalDivider(color = JarvisBorder)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = task.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = JarvisTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                                            JarvisStatusPill(
+                                                text = statusLabel,
+                                                color = statusColor
+                                            )
+                                        }
+                                        Text(
+                                            text = task.error ?: task.outputResult ?: task.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (task.error != null) JarvisAccentRed else JarvisTextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                                    SimpleMarkdownText(
-                                        content = synthesis,
-                                        textColor = JarvisTextPrimary
-                                    )
+                        uiState.finalSynthesis?.let { synthesis ->
+                            item {
+                                Spacer(modifier = Modifier.height(JarvisSpacing.xs))
+                                JarvisCard(
+                                    containerColor = JarvisSurfaceElevated,
+                                    borderColor = JarvisPrimary.copy(alpha = 0.55f),
+                                    contentPadding = PaddingValues(JarvisSpacing.lg)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Psychology,
+                                                contentDescription = null,
+                                                tint = JarvisPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Resultado final",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = JarvisPrimary
+                                            )
+                                        }
+                                        JarvisSubtleDivider()
+                                        SimpleMarkdownText(
+                                            content = synthesis,
+                                            textColor = JarvisTextPrimary
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = JarvisTextSecondary.copy(alpha = 0.4f),
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Delegación Cognitiva Avanzada",
-                            color = JarvisTextPrimary,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Introduce cualquier objetivo complejo y Jarvis descompondrá subtareas, evaluará alternativas y generará la solución optimizada de forma autónoma.",
-                            color = JarvisTextSecondary,
-                            fontSize = 11.5.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            lineHeight = 16.sp
-                        )
-                    }
+                } else {
+                    JarvisEmptyState(
+                        icon = Icons.Default.Psychology,
+                        title = "Planificación paso a paso",
+                        subtitle = "Describe una meta compleja y Jarvis la dividirá en tareas claras con una propuesta final.",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
                 }
             }
         }
@@ -407,10 +324,18 @@ fun AutonomousAgentPlannerScreen(
 
     val pendingAction = uiState.pendingActionConfirmation
     if (pendingAction != null) {
-        com.example.jarvisai.presentation.chat.components.ActionConfirmationDialog(
+        ActionConfirmationDialog(
             request = pendingAction,
             onConfirm = viewModel::confirmPendingAction,
             onCancel = viewModel::cancelPendingAction
         )
     }
+}
+
+private fun taskStatusPresentation(status: TaskStatus) = when (status) {
+    TaskStatus.COMPLETED -> "Completado" to JarvisAccentGreen
+    TaskStatus.RUNNING -> "En curso" to JarvisAccentCyan
+    TaskStatus.WAITING_CONFIRMATION -> "Confirmar" to JarvisAccentOrange
+    TaskStatus.FAILED -> "Error" to JarvisAccentRed
+    else -> "Pendiente" to JarvisTextTertiary
 }

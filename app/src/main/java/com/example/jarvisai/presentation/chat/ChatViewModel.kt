@@ -1,23 +1,20 @@
 package com.example.jarvisai.presentation.chat
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
 import com.example.jarvisai.data.action.ActionExecutionResult
 import com.example.jarvisai.data.action.ActionExecutor
 import com.example.jarvisai.data.action.ActionParser
 import com.example.jarvisai.data.action.ActionRequest
-import com.example.jarvisai.data.action.ActionValidator
-import com.example.jarvisai.data.action.PermissionPolicy
 import com.example.jarvisai.data.agent.AgentOrchestrator
+import com.example.jarvisai.data.service.JarvisLiveVoiceService
+import com.example.jarvisai.data.session.SessionManager
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.GenerationSettings
 import com.example.jarvisai.domain.model.InferenceState
 import com.example.jarvisai.domain.model.Message
-import com.example.jarvisai.domain.model.ModalityRequirement
-import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.ModelProvider
-import com.example.jarvisai.domain.model.ModelRegistry
 import com.example.jarvisai.domain.model.Role
 import com.example.jarvisai.domain.repository.IConversationRepository
 import com.example.jarvisai.domain.repository.IDocumentRepository
@@ -25,6 +22,7 @@ import com.example.jarvisai.domain.repository.IInferenceRepository
 import com.example.jarvisai.domain.repository.IMemoryRepository
 import com.example.jarvisai.domain.repository.ISettingsRepository
 import com.example.jarvisai.domain.repository.ITtsRepository
+import com.example.jarvisai.domain.visual.ILiveVisualContextProvider
 import com.example.jarvisai.domain.voice.ILiveVoiceEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +33,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.util.UUID
 
 class ChatViewModel(
@@ -46,10 +43,10 @@ class ChatViewModel(
     private val documentRepository: IDocumentRepository,
     private val memoryRepository: IMemoryRepository,
     val liveVoiceEngine: ILiveVoiceEngine,
-    val visualContextProvider: com.example.jarvisai.domain.visual.ILiveVisualContextProvider,
+    val visualContextProvider: ILiveVisualContextProvider,
     private val agentOrchestrator: AgentOrchestrator,
     private val actionExecutor: ActionExecutor? = null,
-    private val sessionManager: com.example.jarvisai.data.session.SessionManager = com.example.jarvisai.data.session.SessionManager.getInstance()
+    private val sessionManager: SessionManager = SessionManager.getInstance()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -58,6 +55,8 @@ class ChatViewModel(
     private var currentConversationId: String? = null
     private var generationJob: Job? = null
     private var messagesObservationJob: Job? = null
+
+    var liveVisionFrameProvider: (() -> String?)? = null
 
     init {
         observeInferenceState()
@@ -91,15 +90,11 @@ class ChatViewModel(
     }
 
     fun onQuickActionClick(actionPrompt: String, isDirectExecution: Boolean = true) {
+        _uiState.update { it.copy(inputPrompt = actionPrompt) }
         if (isDirectExecution) {
-            _uiState.update { it.copy(inputPrompt = actionPrompt) }
             sendMessage()
-        } else {
-            _uiState.update { it.copy(inputPrompt = actionPrompt) }
         }
     }
-
-    var liveVisionFrameProvider: (() -> String?)? = null
 
     private fun setupLiveVoiceEngine() {
         liveVoiceEngine.setResponseProvider { query ->
@@ -126,10 +121,10 @@ class ChatViewModel(
         liveVisionFrameProvider = null
     }
 
-    fun startLiveMode(context: android.content.Context) {
+    fun startLiveMode(context: Context) {
         _uiState.update { it.copy(showLiveModeDialog = true) }
         liveVoiceEngine.startLiveMode()
-        com.example.jarvisai.data.service.JarvisLiveVoiceService.start(context)
+        JarvisLiveVoiceService.start(context)
     }
 
     private fun observeVisualContextState() {
@@ -160,35 +155,22 @@ class ChatViewModel(
         visualContextProvider.disableVisualContext()
     }
 
-    fun stopLiveMode(context: android.content.Context) {
+    fun stopLiveMode(context: Context) {
         _uiState.update { it.copy(showLiveModeDialog = false) }
         liveVisionFrameProvider = null
         visualContextProvider.disableVisualContext()
         liveVoiceEngine.stopLiveMode()
-        com.example.jarvisai.data.service.JarvisLiveVoiceService.stop(context)
+        JarvisLiveVoiceService.stop(context)
     }
 
     fun toggleLiveVoiceMute() {
-        val currentMuted = liveVoiceEngine.sessionState.value.isMuted
-        liveVoiceEngine.setMuted(!currentMuted)
+        liveVoiceEngine.setMuted(!liveVoiceEngine.sessionState.value.isMuted)
     }
 
     private suspend fun generateDirectAnswer(query: String): String {
         var activeAssistantMsgId: String? = null
         return try {
-            val convId = currentConversationId ?: run {
-                val sessionId = sessionManager.getOrCreateSessionId()
-                val existing = conversationRepository.getConversationById(sessionId).first()
-                if (existing == null) {
-                    conversationRepository.createConversation(
-                        title = "Jarvis Session",
-                        modelId = _uiState.value.selectedModelId,
-                        customId = sessionId
-                    )
-                }
-                currentConversationId = sessionId
-                sessionId
-            }
+            val convId = ensureActiveConversationId()
 
             val userMsg = Message(
                 id = UUID.randomUUID().toString(),
@@ -201,28 +183,28 @@ class ChatViewModel(
 
             val assistantMsgId = UUID.randomUUID().toString()
             activeAssistantMsgId = assistantMsgId
-            val assistantMsg = Message(
-                id = assistantMsgId,
-                conversationId = convId,
-                role = Role.ASSISTANT,
-                content = "",
-                timestamp = System.currentTimeMillis() + 1
+            conversationRepository.insertMessage(
+                Message(
+                    id = assistantMsgId,
+                    conversationId = convId,
+                    role = Role.ASSISTANT,
+                    content = "",
+                    timestamp = System.currentTimeMillis() + 1
+                )
             )
-            conversationRepository.insertMessage(assistantMsg)
 
             val settings = settingsRepository.getSettings().first()
-            val history = buildCleanConversationHistory(
+            val history = ChatMessageFormatter.buildCleanConversationHistory(
                 messages = _uiState.value.messages,
                 excludeIds = setOf(userMsg.id, assistantMsgId)
             )
 
             val currentModelId = _uiState.value.selectedModelId
-            val modelSupportsVision = CloudAiModel.findByIdOrNull(currentModelId, _uiState.value.discoveredModelsByProvider)?.supportsImages == true
+            val modelSupportsVision = CloudAiModel.findByIdOrNull(
+                currentModelId,
+                _uiState.value.discoveredModelsByProvider
+            )?.supportsImages == true
 
-            // Strictly user-controlled visual frame acquisition:
-            // Only acquire if visual context was explicitly enabled by user and current model supports multimodal input.
-            // Prefer the explicitly authorized MediaProjection frame. If that source
-            // times out, try the already configured live-frame source before giving up.
             val capturedFrame = if (modelSupportsVision) {
                 val projectionFrame = if (visualContextProvider.isVisualActive) {
                     visualContextProvider.captureFrameBase64()
@@ -231,19 +213,15 @@ class ChatViewModel(
             } else null
 
             val effectivePrompt = when {
-                capturedFrame != null -> {
+                capturedFrame != null ->
                     "[MODO LIVE VISION ACTIVO: El usuario te ha compartido una captura de pantalla en tiempo real de su dispositivo. Analiza cuidadosamente los elementos visuales de la pantalla junto con la consulta del usuario]\n$query"
-                }
-                visualContextProvider.isVisualActive && modelSupportsVision && capturedFrame == null -> {
+                visualContextProvider.isVisualActive && modelSupportsVision ->
                     "[Aviso del sistema: La captura de pantalla autorizada no estuvo disponible en esta solicitud. No afirmes haber visto la pantalla; explica brevemente que no se pudo capturar y sugiere volver a intentarlo.]\n$query"
-                }
-                visualContextProvider.isVisualActive && !modelSupportsVision -> {
+                visualContextProvider.isVisualActive && !modelSupportsVision ->
                     "[Aviso del sistema: El usuario tiene el contexto visual activado para ver su pantalla, pero el modelo activo ($currentModelId) no soporta visión multimodal. Indica brevemente que para responder viendo la pantalla debe cambiar a un modelo compatible con visión como Gemini 3.6 Flash o GPT-4o]\n$query"
-                }
-                else -> {
-                    query
-                }
+                else -> query
             }
+
             val responseBuilder = StringBuilder()
             val startTime = System.currentTimeMillis()
             var tokenCount = 0
@@ -259,10 +237,9 @@ class ChatViewModel(
                 responseBuilder.append(chunk)
             }
 
-            val result = responseBuilder.toString()
-            val sanitizedResult = sanitizeAssistantResponse(result)
+            val sanitizedResult = ChatMessageFormatter.sanitizeAssistantResponse(responseBuilder.toString())
             val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-            val tokPerSec = (tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f))
+            val tokPerSec = tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f)
 
             conversationRepository.updateMessageContent(
                 messageId = assistantMsgId,
@@ -276,16 +253,25 @@ class ChatViewModel(
             val fallbackMessage = "Disculpa, hubo un inconveniente al procesar la respuesta: ${e.localizedMessage ?: "error de conexión"}. Por favor intenta de nuevo."
             activeAssistantMsgId?.let { msgId ->
                 try {
-                    conversationRepository.updateMessageContent(
-                        messageId = msgId,
-                        content = fallbackMessage,
-                        tokensPerSec = 0f,
-                        durationMs = 0L
-                    )
+                    conversationRepository.updateMessageContent(msgId, fallbackMessage, 0f, 0L)
                 } catch (_: Exception) {}
             }
             fallbackMessage
         }
+    }
+
+    private suspend fun ensureActiveConversationId(): String = currentConversationId ?: run {
+        val sessionId = sessionManager.getOrCreateSessionId()
+        val existing = conversationRepository.getConversationById(sessionId).first()
+        if (existing == null) {
+            conversationRepository.createConversation(
+                title = "Jarvis Session",
+                modelId = _uiState.value.selectedModelId,
+                customId = sessionId
+            )
+        }
+        currentConversationId = sessionId
+        sessionId
     }
 
     private fun observeSettings() {
@@ -329,7 +315,12 @@ class ChatViewModel(
                     }
                 }
                 val modelDef = CloudAiModel.findByIdOrNull(selectedModelId, discoveredTyped)
-                val isReady = modelDef != null && isProviderConfigured(modelDef.provider, providerKeys, generalApiKey, customEndpoint)
+                val isReady = modelDef != null && ChatProviderStatusHelper.isProviderConfigured(
+                    provider = modelDef.provider,
+                    providerKeys = providerKeys,
+                    generalApiKey = generalApiKey,
+                    customEndpoint = customEndpoint
+                )
                 ModelObservationSnapshot(selectedModelId, providerKeys, customEndpoint, discoveredTyped, isReady)
             }.collect { snap ->
                 _uiState.update {
@@ -353,34 +344,6 @@ class ChatViewModel(
         val isReady: Boolean
     )
 
-    private fun isProviderConfigured(
-        provider: ModelProvider,
-        providerKeys: Map<String, String>,
-        generalApiKey: String?,
-        customEndpoint: String? = null
-    ): Boolean {
-        if (provider == ModelProvider.GEMINI) {
-            val provKey = providerKeys["gemini"]
-            val buildKey = if (BuildConfig.DEBUG) {
-                try {
-                    BuildConfig.GEMINI_API_KEY
-                } catch (_: Throwable) {
-                    ""
-                }
-            } else {
-                ""
-            }
-            return !provKey.isNullOrBlank() ||
-                    (!generalApiKey.isNullOrBlank() && generalApiKey != "DEFAULT_API_KEY") ||
-                    (buildKey.isNotBlank() && buildKey != "DEFAULT_API_KEY")
-        }
-        if (provider == ModelProvider.CUSTOM_OPENAI) {
-            return !customEndpoint.isNullOrBlank()
-        }
-        val key = providerKeys[provider.id.lowercase()]
-        return !key.isNullOrBlank()
-    }
-
     fun selectModel(modelId: String) {
         viewModelScope.launch {
             val modelDef = CloudAiModel.findByIdOrNull(modelId, _uiState.value.discoveredModelsByProvider)
@@ -394,7 +357,12 @@ class ChatViewModel(
             val providerKeys = _uiState.value.providerApiKeys
             val genKey = settingsRepository.getApiKey().first()
             val customEndpoint = settingsRepository.getCustomOpenAiEndpoint().first()
-            val isReady = isProviderConfigured(modelDef.provider, providerKeys, genKey, customEndpoint)
+            val isReady = ChatProviderStatusHelper.isProviderConfigured(
+                provider = modelDef.provider,
+                providerKeys = providerKeys,
+                generalApiKey = genKey,
+                customEndpoint = customEndpoint
+            )
             _uiState.update {
                 it.copy(
                     selectedModelId = modelDef.id,
@@ -463,69 +431,44 @@ class ChatViewModel(
         }
     }
 
-    fun getConversationExportText(): String {
-        val conv = _uiState.value.conversation
-        val msgs = _uiState.value.messages
-        val sb = StringBuilder()
-        sb.append("=== CONVERSACIÓN: ${conv?.title ?: "Jarvis AI Chat"} ===\n")
-        sb.append("Fecha: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}\n\n")
-
-        for (msg in msgs) {
-            val roleName = if (msg.role == Role.USER) "USUARIO" else "JARVIS"
-            sb.append("[$roleName]\n")
-            if (msg.imageUri != null) {
-                sb.append("(Imagen adjunta)\n")
-            }
-            sb.append("${msg.content}\n\n")
-        }
-        return sb.toString()
-    }
+    fun getConversationExportText(): String =
+        ChatMessageFormatter.formatConversationExport(_uiState.value.conversation, _uiState.value.messages)
 
     private fun observeInferenceState() {
         viewModelScope.launch {
             inferenceRepository.inferenceState.collect { state ->
                 when (state) {
-                    is InferenceState.Idle -> {
-                        _uiState.update {
-                            it.copy(
-                                inferenceStatus = ChatInferenceStatus.Idle,
-                                activeExecutionInfo = null,
-                                errorMessage = null
-                            )
-                        }
+                    is InferenceState.Idle -> _uiState.update {
+                        it.copy(
+                            inferenceStatus = ChatInferenceStatus.Idle,
+                            activeExecutionInfo = null,
+                            errorMessage = null
+                        )
                     }
-                    is InferenceState.Generating -> {
-                        _uiState.update { current ->
-                            val execInfo = state.executionInfo
-                            val updatedMap = if (execInfo != null && current.streamingMessageId != null) {
-                                current.messageExecutionMap + (current.streamingMessageId to execInfo)
-                            } else {
-                                current.messageExecutionMap
-                            }
-                            current.copy(
-                                inferenceStatus = ChatInferenceStatus.Generating(state.tokensPerSecond),
-                                tokensPerSecond = state.tokensPerSecond,
-                                activeExecutionInfo = execInfo,
-                                messageExecutionMap = updatedMap,
-                                fallbackNoticeBanner = if (execInfo?.isFallbackUsed == true) execInfo else current.fallbackNoticeBanner
-                            )
-                        }
+                    is InferenceState.Generating -> _uiState.update { current ->
+                        val execInfo = state.executionInfo
+                        val updatedMap = if (execInfo != null && current.streamingMessageId != null) {
+                            current.messageExecutionMap + (current.streamingMessageId to execInfo)
+                        } else current.messageExecutionMap
+                        current.copy(
+                            inferenceStatus = ChatInferenceStatus.Generating(state.tokensPerSecond),
+                            tokensPerSecond = state.tokensPerSecond,
+                            activeExecutionInfo = execInfo,
+                            messageExecutionMap = updatedMap,
+                            fallbackNoticeBanner = if (execInfo?.isFallbackUsed == true) execInfo else current.fallbackNoticeBanner
+                        )
                     }
-                    is InferenceState.Error -> {
-                        _uiState.update { current ->
-                            val execInfo = state.executionInfo
-                            val updatedMap = if (execInfo != null && current.streamingMessageId != null) {
-                                current.messageExecutionMap + (current.streamingMessageId to execInfo)
-                            } else {
-                                current.messageExecutionMap
-                            }
-                            current.copy(
-                                inferenceStatus = ChatInferenceStatus.Error(state.message),
-                                activeExecutionInfo = execInfo,
-                                messageExecutionMap = updatedMap,
-                                errorMessage = state.message
-                            )
-                        }
+                    is InferenceState.Error -> _uiState.update { current ->
+                        val execInfo = state.executionInfo
+                        val updatedMap = if (execInfo != null && current.streamingMessageId != null) {
+                            current.messageExecutionMap + (current.streamingMessageId to execInfo)
+                        } else current.messageExecutionMap
+                        current.copy(
+                            inferenceStatus = ChatInferenceStatus.Error(state.message),
+                            activeExecutionInfo = execInfo,
+                            messageExecutionMap = updatedMap,
+                            errorMessage = state.message
+                        )
                     }
                 }
             }
@@ -535,11 +478,11 @@ class ChatViewModel(
     private fun observeTtsState() {
         viewModelScope.launch {
             ttsRepository.isSpeaking.collect { isSpeaking ->
-                _uiState.update { 
+                _uiState.update {
                     it.copy(
                         isSpeakingTts = isSpeaking,
                         speakingMessageId = if (isSpeaking) it.speakingMessageId else null
-                    ) 
+                    )
                 }
             }
         }
@@ -549,8 +492,6 @@ class ChatViewModel(
         viewModelScope.launch {
             val sessionId = sessionManager.getOrCreateSessionId()
             _uiState.update { it.copy(sessionId = sessionId) }
-
-            // Ensure active conversation associated with this session exists in Room
             val existing = conversationRepository.getConversationById(sessionId).first()
             if (existing == null) {
                 conversationRepository.createConversation(
@@ -589,60 +530,52 @@ class ChatViewModel(
     }
 
     fun sendMessage() {
-        val rawPrompt = _uiState.value.inputPrompt.trim()
-        val hasDoc = !_uiState.value.attachedDocumentTitle.isNullOrBlank()
-        val hasImage = !_uiState.value.attachedImageUri.isNullOrBlank() || !_uiState.value.attachedImageBase64.isNullOrBlank()
+        val snapshot = _uiState.value
+        val rawPrompt = snapshot.inputPrompt.trim()
+        val hasDoc = !snapshot.attachedDocumentTitle.isNullOrBlank()
+        val hasImage = !snapshot.attachedImageUri.isNullOrBlank() || !snapshot.attachedImageBase64.isNullOrBlank()
 
         if (rawPrompt.isEmpty() && !hasDoc && !hasImage) return
 
-        val prompt = if (rawPrompt.isEmpty()) {
+        val prompt = rawPrompt.ifEmpty {
             when {
                 hasDoc -> "Por favor analiza en profundidad este documento adjunto, resume sus puntos principales, conclusiones clave y datos más relevantes."
                 hasImage -> "Analiza y describe detalladamente esta imagen."
                 else -> ""
             }
-        } else {
-            rawPrompt
         }
 
-        val currentModel = CloudAiModel.findByIdOrNull(_uiState.value.selectedModelId, _uiState.value.discoveredModelsByProvider)
+        val currentModel = CloudAiModel.findByIdOrNull(snapshot.selectedModelId, snapshot.discoveredModelsByProvider)
         if (currentModel == null) {
             _uiState.update {
-                it.copy(
-                    errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado en Jarvis. Selecciona un modelo válido."
-                )
+                it.copy(errorMessage = "El modelo '${snapshot.selectedModelId}' no está registrado en Jarvis. Selecciona un modelo válido.")
             }
             return
         }
-        if (!_uiState.value.isModelLoaded) {
+        if (!snapshot.isModelLoaded) {
             _uiState.update {
-                it.copy(
-                    errorMessage = "Falta configurar las credenciales de ${currentModel.provider.displayName}. Ingrésalas en Ajustes o elige otro modelo configurado."
-                )
+                it.copy(errorMessage = "Falta configurar las credenciales de ${currentModel.provider.displayName}. Ingrésalas en Ajustes o elige otro modelo configurado.")
             }
             return
         }
         if (hasImage && !currentModel.supportsImages) {
-            val hasMultimodalFallback = _uiState.value.fallbackEnabled &&
-                hasConfiguredMultimodalFallback(excludedProvider = currentModel.provider)
-            if (!hasMultimodalFallback) {
+            val hasFallback = snapshot.fallbackEnabled &&
+                ChatProviderStatusHelper.hasConfiguredMultimodalFallback(snapshot, currentModel.provider)
+            if (!hasFallback) {
                 _uiState.update {
-                    it.copy(
-                        errorMessage = "El modelo ${currentModel.name} solo admite texto y no puede procesar imágenes. Selecciona un modelo multimodal o habilita un respaldo compatible."
-                    )
+                    it.copy(errorMessage = "El modelo ${currentModel.name} solo admite texto y no puede procesar imágenes. Selecciona un modelo multimodal o habilita un respaldo compatible.")
                 }
                 return
             }
         }
 
         val conversationId = currentConversationId ?: return
-
-        val attachedUri = _uiState.value.attachedImageUri
-        val attachedBase64 = _uiState.value.attachedImageBase64
-        val attachedMime = _uiState.value.attachedImageMimeType
-        val docTitle = _uiState.value.attachedDocumentTitle
-        val docType = _uiState.value.attachedDocumentType
-        val docContent = _uiState.value.attachedDocumentContent
+        val effectivePrompt = ChatMessageFormatter.wrapDocumentPrompt(
+            prompt = prompt,
+            docTitle = snapshot.attachedDocumentTitle,
+            docType = snapshot.attachedDocumentType,
+            docContent = snapshot.attachedDocumentContent
+        )
 
         _uiState.update {
             it.copy(
@@ -657,23 +590,14 @@ class ChatViewModel(
             )
         }
 
-        val effectivePrompt = if (!docContent.isNullOrBlank()) {
-            buildString {
-                append("[DOCUMENTO ADJUNTO: $docTitle ($docType)]\n$docContent\n\n")
-                append("Pregunta o instrucción sobre el documento: $prompt")
-            }
-        } else {
-            prompt
-        }
-
         viewModelScope.launch {
             val userMsg = Message(
                 id = UUID.randomUUID().toString(),
                 conversationId = conversationId,
                 role = Role.USER,
-                content = if (docTitle != null) "📄 [Documento: $docTitle]\n$prompt" else prompt,
+                content = if (snapshot.attachedDocumentTitle != null) "📄 [Documento: ${snapshot.attachedDocumentTitle}]\n$prompt" else prompt,
                 timestamp = System.currentTimeMillis(),
-                imageUri = attachedUri
+                imageUri = snapshot.attachedImageUri
             )
             conversationRepository.insertMessage(userMsg)
 
@@ -684,64 +608,30 @@ class ChatViewModel(
             }
 
             val assistantMsgId = UUID.randomUUID().toString()
-            val initialAssistantMsg = Message(
-                id = assistantMsgId,
-                conversationId = conversationId,
-                role = Role.ASSISTANT,
-                content = "",
-                timestamp = System.currentTimeMillis() + 1,
-                isStreaming = true
+            conversationRepository.insertMessage(
+                Message(
+                    id = assistantMsgId,
+                    conversationId = conversationId,
+                    role = Role.ASSISTANT,
+                    content = "",
+                    timestamp = System.currentTimeMillis() + 1,
+                    isStreaming = true
+                )
             )
-            conversationRepository.insertMessage(initialAssistantMsg)
             _uiState.update { it.copy(streamingMessageId = assistantMsgId) }
 
             val settings = settingsRepository.getSettings().first()
-            val history = buildCleanConversationHistory(
+            val history = ChatMessageFormatter.buildCleanConversationHistory(
                 messages = _uiState.value.messages,
                 excludeIds = setOf(userMsg.id, assistantMsgId)
             )
 
-            if (shouldUseAgent(effectivePrompt)) {
-                executeAgentGoal(
-                    assistantMsgId = assistantMsgId,
-                    goal = effectivePrompt,
-                    history = history,
-                    settings = settings,
-                    imageBase64 = attachedBase64,
-                    imageMimeType = attachedMime
-                )
+            if (ChatActionCoordinator.shouldUseAgent(effectivePrompt)) {
+                executeAgentGoal(assistantMsgId, effectivePrompt, history, settings, snapshot.attachedImageBase64, snapshot.attachedImageMimeType)
             } else {
-                executeInferenceStream(
-                    assistantMsgId = assistantMsgId,
-                    prompt = effectivePrompt,
-                    history = history,
-                    settings = settings,
-                    imageBase64 = attachedBase64,
-                    imageMimeType = attachedMime
-                )
+                executeInferenceStream(assistantMsgId, effectivePrompt, history, settings, snapshot.attachedImageBase64, snapshot.attachedImageMimeType)
             }
         }
-    }
-
-    private fun shouldUseAgent(prompt: String): Boolean {
-        val norm = com.example.jarvisai.data.action.SemanticIntentInterpreter.normalize(prompt)
-        if (norm.length < 5) return false
-
-        // Complex multi-step planning signals
-        val complexSignals = listOf(
-            "planifica", "crea un plan", "organiza paso a paso", "secuencia", "varias acciones",
-            "primero haz", "luego haz", "y despues", "y luego", "despues de eso",
-            "investiga y luego", "compara y luego", "automatiza varios pasos",
-            "paso 1", "paso a paso", "repite la accion y luego"
-        )
-        val hasComplexPlanning = complexSignals.any { norm.contains(it) }
-
-        val multiStepFollowUps = listOf(
-            "ahora haz lo mismo y ademas", "haz lo anterior y luego", "ejecuta ambos pasos"
-        )
-        val hasFollowUp = multiStepFollowUps.any { norm.contains(it) }
-
-        return hasComplexPlanning || hasFollowUp
     }
 
     private fun executeAgentGoal(
@@ -763,7 +653,7 @@ class ChatViewModel(
                     imageBase64 = imageBase64,
                     imageMimeType = imageMimeType
                 )
-                val sanitized = sanitizeAssistantResponse(result)
+                val sanitized = ChatMessageFormatter.sanitizeAssistantResponse(result)
                 conversationRepository.updateMessageContent(assistantMsgId, sanitized, 0f, System.currentTimeMillis() - startTime)
                 _uiState.update { it.copy(streamingMessageId = null, tokensPerSecond = 0f) }
                 checkAndTriggerPendingAction(result)
@@ -803,10 +693,7 @@ class ChatViewModel(
                 )
                     .catch { error ->
                         _uiState.update {
-                            it.copy(
-                                errorMessage = error.message,
-                                streamingMessageId = null
-                            )
+                            it.copy(errorMessage = error.message, streamingMessageId = null)
                         }
                     }
                     .collect { tokenPiece ->
@@ -815,10 +702,9 @@ class ChatViewModel(
                         sentenceBuffer.append(tokenPiece)
 
                         val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                        val tokPerSec = (tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f))
+                        val tokPerSec = tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f)
                         val currentText = responseBuilder.toString()
 
-                        // 1. Immediate UI update in memory
                         _uiState.update { state ->
                             val updated = state.messages.map { msg ->
                                 if (msg.id == assistantMsgId) msg.copy(content = currentText, tokensPerSecond = tokPerSec) else msg
@@ -826,67 +712,31 @@ class ChatViewModel(
                             state.copy(messages = updated, tokensPerSecond = tokPerSec)
                         }
 
-                        // 2. Persist to Room at most every 150 ms to avoid token-by-token DB writes
                         val now = System.currentTimeMillis()
                         if (now - lastPersistTime >= 150) {
                             lastPersistTime = now
-                            conversationRepository.updateMessageContent(
-                                messageId = assistantMsgId,
-                                content = currentText,
-                                tokensPerSec = tokPerSec,
-                                durationMs = elapsedMs
-                            )
+                            conversationRepository.updateMessageContent(assistantMsgId, currentText, tokPerSec, elapsedMs)
                         }
 
-                        // 3. Sentence-by-sentence TTS streaming
                         if (settings.autoTts) {
-                            val bufferText = sentenceBuffer.toString()
-                            val sentenceMatch = Regex("([^.!?\\n]+[.!?\\n])").findAll(bufferText).toList()
-                            for (m in sentenceMatch) {
-                                val s = m.value.trim()
-                                if (s.length > 3 && !spokenSentences.contains(s) && !s.startsWith("[JARVIS_ACTION")) {
-                                    spokenSentences.add(s)
-                                    val cleanSentence = sanitizeAssistantResponse(s)
-                                    if (cleanSentence.isNotBlank()) {
-                                        ttsRepository.speak(
-                                            text = cleanSentence,
-                                            pitch = settings.ttsPitch,
-                                            speed = settings.ttsSpeed,
-                                            queueMode = 1
-                                        )
-                                    }
-                                }
-                            }
-                            val lastIdx = bufferText.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
-                            if (lastIdx != -1 && lastIdx < bufferText.length - 1) {
-                                sentenceBuffer = StringBuilder(bufferText.substring(lastIdx + 1))
-                            } else if (lastIdx != -1) {
-                                sentenceBuffer.clear()
-                            }
+                            sentenceBuffer = streamTtsSentences(sentenceBuffer, spokenSentences, settings)
                         }
                     }
             } finally {
                 val finalElapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                val finalTokPerSec = if (finalElapsedMs > 0) tokenCount.toFloat() / (finalElapsedMs.toFloat() / 1000f) else 0f
+                val finalTokPerSec = tokenCount.toFloat() / (finalElapsedMs.toFloat() / 1000f)
                 val rawFinalResponse = responseBuilder.toString()
-                val finalResponse = sanitizeAssistantResponse(rawFinalResponse)
+                val finalResponse = ChatMessageFormatter.sanitizeAssistantResponse(rawFinalResponse)
 
-                // Always persist final state to Room on completion/cancellation
                 conversationRepository.updateMessageContent(
                     messageId = assistantMsgId,
-                    content = if (finalResponse.isNotBlank()) finalResponse else rawFinalResponse,
+                    content = finalResponse.ifBlank { rawFinalResponse },
                     tokensPerSec = finalTokPerSec,
                     durationMs = finalElapsedMs
                 )
 
-                _uiState.update {
-                    it.copy(
-                        streamingMessageId = null,
-                        tokensPerSecond = finalTokPerSec
-                    )
-                }
-
-                checkAndTriggerPendingAction(finalResponse)
+                _uiState.update { it.copy(streamingMessageId = null, tokensPerSecond = finalTokPerSec) }
+                checkAndTriggerPendingAction(rawFinalResponse)
 
                 if (settings.autoTts && spokenSentences.isEmpty() && finalResponse.isNotBlank()) {
                     speakText(finalResponse)
@@ -895,12 +745,38 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun streamTtsSentences(
+        buffer: StringBuilder,
+        spokenSentences: MutableSet<String>,
+        settings: GenerationSettings
+    ): StringBuilder {
+        val bufferText = buffer.toString()
+        val sentenceMatch = Regex("([^.!?\\n]+[.!?\\n])").findAll(bufferText).toList()
+        for (m in sentenceMatch) {
+            val s = m.value.trim()
+            if (s.length > 3 && spokenSentences.add(s) && !s.startsWith("[JARVIS_ACTION")) {
+                val cleanSentence = ChatMessageFormatter.sanitizeAssistantResponse(s)
+                if (cleanSentence.isNotBlank()) {
+                    ttsRepository.speak(
+                        text = cleanSentence,
+                        pitch = settings.ttsPitch,
+                        speed = settings.ttsSpeed,
+                        queueMode = 1
+                    )
+                }
+            }
+        }
+        val lastIdx = bufferText.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
+        return when {
+            lastIdx != -1 && lastIdx < bufferText.length - 1 -> StringBuilder(bufferText.substring(lastIdx + 1))
+            lastIdx != -1 -> StringBuilder()
+            else -> buffer
+        }
+    }
+
     fun triggerActionConfirmation(request: ActionRequest, jsonPayload: String? = null) {
         _uiState.update {
-            it.copy(
-                pendingActionConfirmation = request,
-                pendingActionJson = jsonPayload
-            )
+            it.copy(pendingActionConfirmation = request, pendingActionJson = jsonPayload)
         }
     }
 
@@ -908,41 +784,27 @@ class ChatViewModel(
         val request = _uiState.value.pendingActionConfirmation ?: return
         val jsonPayload = _uiState.value.pendingActionJson
         val conversationId = currentConversationId
-        _uiState.update {
-            it.copy(
-                pendingActionConfirmation = null,
-                pendingActionJson = null
-            )
-        }
+        _uiState.update { it.copy(pendingActionConfirmation = null, pendingActionJson = null) }
 
         viewModelScope.launch {
             val executor = actionExecutor
             val result = if (executor != null) {
-                if (!jsonPayload.isNullOrBlank()) {
-                    executor.executeActionJson(jsonPayload, skipConfirmation = true)
-                } else {
-                    executor.executeConfirmed(request)
-                }
+                if (!jsonPayload.isNullOrBlank()) executor.executeActionJson(jsonPayload, skipConfirmation = true)
+                else executor.executeConfirmed(request)
             } else {
                 ActionExecutionResult.Error("Ejecutor de acciones no disponible.")
             }
 
-            val resultText = when (result) {
-                is ActionExecutionResult.Success -> "✓ Acción ${request.action} ejecutada: ${result.message}"
-                is ActionExecutionResult.Error -> "⚠️ Error al ejecutar ${request.action}: ${result.reason}"
-                is ActionExecutionResult.Denied -> "🚫 Acción denegada: ${result.reason}"
-                is ActionExecutionResult.RequiresConfirmation -> "🔒 Requiere confirmación: ${result.prompt}"
-            }
-
             if (conversationId != null) {
-                val assistantMsg = Message(
-                    id = UUID.randomUUID().toString(),
-                    conversationId = conversationId,
-                    role = Role.ASSISTANT,
-                    content = resultText,
-                    timestamp = System.currentTimeMillis()
+                conversationRepository.insertMessage(
+                    Message(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = conversationId,
+                        role = Role.ASSISTANT,
+                        content = ChatActionCoordinator.formatExecutionResult(request.action, result),
+                        timestamp = System.currentTimeMillis()
+                    )
                 )
-                conversationRepository.insertMessage(assistantMsg)
             }
         }
     }
@@ -950,52 +812,26 @@ class ChatViewModel(
     fun cancelPendingAction() {
         val request = _uiState.value.pendingActionConfirmation
         val conversationId = currentConversationId
-        _uiState.update {
-            it.copy(
-                pendingActionConfirmation = null,
-                pendingActionJson = null
-            )
-        }
+        _uiState.update { it.copy(pendingActionConfirmation = null, pendingActionJson = null) }
         if (request != null && conversationId != null) {
             viewModelScope.launch {
-                val assistantMsg = Message(
-                    id = UUID.randomUUID().toString(),
-                    conversationId = conversationId,
-                    role = Role.ASSISTANT,
-                    content = "🚫 Acción ${request.action} cancelada por el usuario. No se ha ejecutado ninguna operación.",
-                    timestamp = System.currentTimeMillis()
+                conversationRepository.insertMessage(
+                    Message(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = conversationId,
+                        role = Role.ASSISTANT,
+                        content = "🚫 Acción ${request.action} cancelada por el usuario. No se ha ejecutado ninguna operación.",
+                        timestamp = System.currentTimeMillis()
+                    )
                 )
-                conversationRepository.insertMessage(assistantMsg)
             }
         }
     }
 
     private fun checkAndTriggerPendingAction(text: String) {
         if (_uiState.value.pendingActionConfirmation != null) return
-        val actionRegex = "\\[JARVIS_ACTION:\\s*(\\{[\\s\\S]*?\\})\\]".toRegex()
-        val codeRegex = "```(?:json)?\\s*(\\{[\\s\\S]*?\"action\"[\\s\\S]*?\\})\\s*```".toRegex()
-        val match = actionRegex.find(text) ?: codeRegex.find(text) ?: return
-        val jsonPayload = match.groupValues[1]
-        try {
-            val json = JSONObject(jsonPayload)
-            val actionName = json.optString("action")
-            val params = mutableMapOf<String, Any>()
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                if (key != "action") {
-                    params[key] = json.get(key)
-                }
-            }
-            val valResult = ActionValidator().validate(actionName, params)
-            if (valResult.isSuccess) {
-                val req = valResult.getOrThrow()
-                val policyResult = PermissionPolicy().evaluate(req)
-                if (policyResult is ActionExecutionResult.RequiresConfirmation) {
-                    triggerActionConfirmation(req, jsonPayload)
-                }
-            }
-        } catch (_: Exception) {}
+        val detected = ChatActionCoordinator.detectActionRequiringConfirmation(text) ?: return
+        triggerActionConfirmation(detected.first, detected.second)
     }
 
     fun stopGeneration() {
@@ -1012,17 +848,11 @@ class ChatViewModel(
 
         val currentModel = CloudAiModel.findByIdOrNull(_uiState.value.selectedModelId, _uiState.value.discoveredModelsByProvider)
         if (currentModel == null) {
-            _uiState.update {
-                it.copy(errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado.")
-            }
+            _uiState.update { it.copy(errorMessage = "El modelo '${_uiState.value.selectedModelId}' no está registrado.") }
             return
         }
         if (!_uiState.value.isModelLoaded) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "Falta la API Key de ${currentModel.provider.displayName}."
-                )
-            }
+            _uiState.update { it.copy(errorMessage = "Falta la API Key de ${currentModel.provider.displayName}.") }
             return
         }
 
@@ -1039,19 +869,20 @@ class ChatViewModel(
             conversationRepository.insertMessage(userMsg)
 
             val assistantMsgId = UUID.randomUUID().toString()
-            val initialAssistantMsg = Message(
-                id = assistantMsgId,
-                conversationId = conversationId,
-                role = Role.ASSISTANT,
-                content = "",
-                timestamp = System.currentTimeMillis() + 1,
-                isStreaming = true
+            conversationRepository.insertMessage(
+                Message(
+                    id = assistantMsgId,
+                    conversationId = conversationId,
+                    role = Role.ASSISTANT,
+                    content = "",
+                    timestamp = System.currentTimeMillis() + 1,
+                    isStreaming = true
+                )
             )
-            conversationRepository.insertMessage(initialAssistantMsg)
             _uiState.update { it.copy(streamingMessageId = assistantMsgId) }
 
             val settings = settingsRepository.getSettings().first()
-            val history = buildCleanConversationHistory(
+            val history = ChatMessageFormatter.buildCleanConversationHistory(
                 messages = _uiState.value.messages,
                 excludeIds = setOf(userMsg.id, assistantMsgId)
             )
@@ -1062,31 +893,16 @@ class ChatViewModel(
                 val startTime = System.currentTimeMillis()
                 var tokenCount = 0
 
-                inferenceRepository.generateCompletionStream(
-                    prompt = prompt,
-                    conversationHistory = history,
-                    settings = settings
-                )
+                inferenceRepository.generateCompletionStream(prompt, history, settings)
                     .catch { error ->
-                        _uiState.update {
-                            it.copy(
-                                errorMessage = error.message,
-                                streamingMessageId = null
-                            )
-                        }
+                        _uiState.update { it.copy(errorMessage = error.message, streamingMessageId = null) }
                     }
                     .collect { tokenPiece ->
                         tokenCount++
                         responseBuilder.append(tokenPiece)
                         val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                        val tokPerSec = (tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f))
-
-                        conversationRepository.updateMessageContent(
-                            messageId = assistantMsgId,
-                            content = responseBuilder.toString(),
-                            tokensPerSec = tokPerSec,
-                            durationMs = elapsedMs
-                        )
+                        val tokPerSec = tokenCount.toFloat() / (elapsedMs.toFloat() / 1000f)
+                        conversationRepository.updateMessageContent(assistantMsgId, responseBuilder.toString(), tokPerSec, elapsedMs)
                     }
 
                 _uiState.update { it.copy(streamingMessageId = null) }
@@ -1097,47 +913,21 @@ class ChatViewModel(
         }
     }
 
-    private fun buildCleanConversationHistory(
-        messages: List<Message>,
-        excludeIds: Set<String>
-    ): List<Message> = messages.filter { msg ->
-        msg.id !in excludeIds && msg.content.isNotBlank() && !msg.isStreaming
-    }
-
-    private fun sanitizeAssistantResponse(text: String): String {
-        return text
-            .replace(Regex("\\[JARVIS_ACTION:\\s*\\{[\\s\\S]*?\\}\\]"), "")
-            .replace(Regex("```(?:json)?\\s*\\{[\\s\\S]*?\"action\"[\\s\\S]*?\\}\\s*```"), "")
-            .replace(Regex("\\n{3,}"), "\\n\\n")
-            .trim()
-    }
-
     fun speakText(text: String) {
         viewModelScope.launch {
             val settings = settingsRepository.getSettings().first()
-            ttsRepository.speak(
-                text = text,
-                pitch = settings.ttsPitch,
-                speed = settings.ttsSpeed
-            )
+            ttsRepository.speak(text = text, pitch = settings.ttsPitch, speed = settings.ttsSpeed)
         }
     }
 
     fun stopTts() {
-        viewModelScope.launch {
-            ttsRepository.stop()
-        }
+        viewModelScope.launch { ttsRepository.stop() }
     }
 
     fun updateVoiceSettings(pitch: Float, speed: Float, voiceName: String) {
         viewModelScope.launch {
             val current = settingsRepository.getSettings().first()
-            val updated = current.copy(
-                ttsPitch = pitch,
-                ttsSpeed = speed,
-                androidVoiceName = voiceName
-            )
-            settingsRepository.updateSettings(updated)
+            settingsRepository.updateSettings(current.copy(ttsPitch = pitch, ttsSpeed = speed, androidVoiceName = voiceName))
         }
     }
 
@@ -1149,28 +939,7 @@ class ChatViewModel(
             } else {
                 "Hola, soy Jarvis. Tu sistema de inteligencia artificial en tiempo real."
             }
-            ttsRepository.speak(
-                text = textToSpeak,
-                pitch = pitch,
-                speed = speed
-            )
-        }
-    }
-
-    private fun hasConfiguredMultimodalFallback(excludedProvider: ModelProvider): Boolean {
-        val state = _uiState.value
-        val requirement = ModalityRequirement(requiresText = true, requiresImages = true)
-        return state.fallbackProviderOrder.any { provId ->
-            val provider = ModelProvider.entries.firstOrNull { it.id.equals(provId, ignoreCase = true) }
-                ?: return@any false
-            if (provider == excludedProvider) return@any false
-            if (!state.isProviderReady(provider)) return@any false
-            val discovered = state.discoveredModelsByProvider[provider].orEmpty()
-            ModelRegistry.bestFallbackModelForProvider(
-                provider = provider,
-                requiredModalities = requirement,
-                discoveredIds = discovered
-            ) != null
+            ttsRepository.speak(text = textToSpeak, pitch = pitch, speed = speed)
         }
     }
 
@@ -1184,14 +953,10 @@ class ChatViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        // If Live Mode is actively running in background via foreground service,
-        // preserve the session and engine so background voice conversation continues smoothly.
         if (!liveVoiceEngine.isLiveModeActive.value) {
             sessionManager.endSession()
             liveVoiceEngine.release()
-            viewModelScope.launch {
-                ttsRepository.stop()
-            }
+            viewModelScope.launch { ttsRepository.stop() }
         }
         ActionParser.onConfirmationRequested = null
         generationJob?.cancel()
