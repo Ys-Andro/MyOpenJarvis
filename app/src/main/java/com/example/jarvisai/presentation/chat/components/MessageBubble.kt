@@ -6,9 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,16 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,14 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.jarvisai.domain.model.Message
 import com.example.jarvisai.domain.model.ModelExecutionInfo
 import com.example.jarvisai.domain.model.Role
@@ -61,14 +57,9 @@ import com.example.jarvisai.ui.theme.JarvisAccentGreen
 import com.example.jarvisai.ui.theme.JarvisAccentOrange
 import com.example.jarvisai.ui.theme.JarvisAssistantBubble
 import com.example.jarvisai.ui.theme.JarvisBorder
-import com.example.jarvisai.ui.theme.JarvisBorderSubtle
-import com.example.jarvisai.ui.theme.JarvisDisplayFont
-import com.example.jarvisai.ui.theme.JarvisMonoFont
+import com.example.jarvisai.ui.theme.JarvisBorderGlow
 import com.example.jarvisai.ui.theme.JarvisPrimary
 import com.example.jarvisai.ui.theme.JarvisPrimaryLight
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
@@ -118,81 +109,100 @@ fun MessageBubble(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = JarvisSpacing.md, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         if (!isUser) {
+            // High-tech Jarvis Reactor Avatar
             Box(
                 modifier = Modifier
-                    .size(JarvisSizes.avatarSm)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
                             listOf(
-                                JarvisPrimary.copy(alpha = 0.28f),
-                                JarvisSurfaceElevated
+                                JarvisPrimary.copy(alpha = 0.8f),
+                                Color(0xFF005662),
+                                Color(0xFF07090F)
                             )
                         )
                     )
-                    .border(JarvisSizes.border, JarvisPrimary.copy(alpha = 0.55f), CircleShape),
+                    .border(1.dp, JarvisPrimary, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Memory,
-                    contentDescription = "Jarvis",
-                    tint = JarvisPrimaryLight,
-                    modifier = Modifier.size(16.dp)
+                    contentDescription = "Jarvis Core",
+                    tint = Color(0xFFE0F7FA),
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+            Spacer(modifier = Modifier.width(10.dp))
         }
 
         Column(
             modifier = Modifier.widthIn(max = 330.dp),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
         ) {
-            val bubbleShape = RoundedCornerShape(
-                topStart = JarvisRadii.md,
-                topEnd = JarvisRadii.md,
-                bottomStart = if (isUser) JarvisRadii.md else JarvisSpacing.xs,
-                bottomEnd = if (isUser) JarvisSpacing.xs else JarvisRadii.md
-            )
-
+            // Bubble Surface Container
             Box(
                 modifier = Modifier
-                    .clip(bubbleShape)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isUser) 16.dp else 4.dp,
+                            bottomEnd = if (isUser) 4.dp else 16.dp
+                        )
+                    )
                     .then(
                         if (isUser) {
                             Modifier
                                 .background(
                                     Brush.linearGradient(
-                                        colors = listOf(JarvisUserBubble, JarvisUserBubbleEnd)
+                                        colors = listOf(
+                                            JarvisUserBubble,
+                                            JarvisUserBubbleEnd
+                                        )
                                     )
                                 )
                                 .border(
-                                    JarvisSizes.borderThin,
-                                    JarvisPrimary.copy(alpha = 0.35f),
-                                    bubbleShape
+                                    1.dp,
+                                    Color(0xFF42A5F5).copy(alpha = 0.4f),
+                                    RoundedCornerShape(
+                                        topStart = 16.dp,
+                                        topEnd = 16.dp,
+                                        bottomStart = 16.dp,
+                                        bottomEnd = 4.dp
+                                    )
                                 )
                         } else {
                             Modifier
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(JarvisSurfaceElevated, JarvisAssistantBubble)
+                                        colors = listOf(
+                                            JarvisSurfaceElevated,
+                                            JarvisAssistantBubble
+                                        )
                                     )
                                 )
                                 .border(
-                                    JarvisSizes.borderThin,
+                                    1.dp,
                                     JarvisBorder,
-                                    bubbleShape
+                                    RoundedCornerShape(
+                                        topStart = 16.dp,
+                                        topEnd = 16.dp,
+                                        bottomStart = 4.dp,
+                                        bottomEnd = 16.dp
+                                    )
                                 )
                         }
                     )
                     .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
                 Column {
+                    // Assistant micro-HUD header
                     if (!isUser) {
-                        val headerColor = if (executionInfo?.isFallbackUsed == true) JarvisAccentGold else JarvisPrimary
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -200,70 +210,68 @@ fun MessageBubble(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(5.dp)
                                     .clip(CircleShape)
-                                    .background(headerColor)
+                                    .background(if (executionInfo?.isFallbackUsed == true) JarvisAccentGold else JarvisPrimary)
                             )
                             Text(
                                 text = if (executionInfo != null) {
-                                    "${executionInfo.actualModelName} · ${executionInfo.actualProvider.displayName}"
+                                    "${executionInfo.actualModelName} • ${executionInfo.actualProvider.displayName}"
                                 } else {
-                                    "Jarvis"
+                                    "JARVIS NEURAL CORE"
                                 },
-                                color = headerColor,
-                                fontSize = 11.sp,
-                                fontFamily = JarvisDisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = if (executionInfo?.isFallbackUsed == true) JarvisAccentGold else JarvisPrimary,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
                             )
                         }
 
                         if (executionInfo != null && executionInfo.isFallbackUsed) {
-                            Surface(
-                                shape = RoundedCornerShape(JarvisRadii.xs),
-                                color = JarvisAccentOrange.copy(alpha = 0.12f),
-                                border = BorderStroke(JarvisSizes.borderThin, JarvisAccentGold.copy(alpha = 0.45f)),
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
+                                    .padding(bottom = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(JarvisAccentOrange.copy(alpha = 0.14f))
+                                    .border(0.75.dp, JarvisAccentGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
+                                Text(
+                                    text = "Respaldo: Solicitado ${executionInfo.requestedModelName} → Usado ${executionInfo.actualModelName}",
+                                    color = JarvisAccentGold,
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (!executionInfo.fallbackReason.isNullOrBlank()) {
                                     Text(
-                                        text = "Respaldo: ${executionInfo.requestedModelName} → ${executionInfo.actualModelName}",
-                                        color = JarvisAccentGold,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = executionInfo.fallbackReason,
+                                        color = JarvisTextSecondary,
+                                        fontSize = 9.sp
                                     )
-                                    if (!executionInfo.fallbackReason.isNullOrBlank()) {
-                                        Text(
-                                            text = executionInfo.fallbackReason,
-                                            color = JarvisTextSecondary,
-                                            fontSize = 10.sp
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
 
+                    // Multimodal Attached Image if present
                     if (!message.imageUri.isNullOrBlank()) {
-                        AsyncImage(
+                        coil.compose.AsyncImage(
                             model = message.imageUri,
                             contentDescription = "Imagen adjunta",
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(180.dp)
-                                .padding(bottom = 8.dp)
-                                .clip(RoundedCornerShape(JarvisRadii.sm))
-                                .border(JarvisSizes.borderThin, JarvisBorder, RoundedCornerShape(JarvisRadii.sm)),
-                            contentScale = ContentScale.Crop
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, JarvisBorder, RoundedCornerShape(10.dp))
+                                .padding(bottom = 8.dp),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
                         )
                     }
 
+                    // Message Content or Streaming Dots
                     if (displayContent.isEmpty() && message.isStreaming) {
                         GeneratingDotsIndicator()
                     } else {
@@ -274,63 +282,60 @@ fun MessageBubble(
                         )
                     }
 
+                    // Action badge if Jarvis executed hardware command
                     if (hasAction) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(JarvisRadii.pill),
-                            color = JarvisPrimary.copy(alpha = 0.1f),
-                            border = BorderStroke(JarvisSizes.borderThin, JarvisPrimary.copy(alpha = 0.35f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bolt,
-                                    contentDescription = null,
-                                    tint = JarvisPrimary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "Acción ejecutada",
-                                    color = JarvisPrimary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    if (!isUser && !message.isStreaming && message.tokensPerSecond > 0f) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(JarvisRadii.xs))
-                                .background(JarvisBorderSubtle.copy(alpha = 0.35f))
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(JarvisPrimary.copy(alpha = 0.12f))
+                                .border(1.dp, JarvisPrimary.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(text = "⚡", fontSize = 11.sp)
+                            Text(
+                                text = "JARVIS COMANDO HARDWARE EJECUTADO",
+                                color = JarvisPrimary,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Telemetry & metrics for Assistant answers
+                    if (!isUser && !message.isStreaming && message.tokensPerSecond > 0f) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF080D18))
+                                .border(1.dp, JarvisBorder, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
+                                    .size(6.dp)
                                     .clip(CircleShape)
                                     .background(JarvisAccentGreen)
                             )
                             Text(
-                                text = String.format(Locale.getDefault(), "%.1f tok/s", message.tokensPerSecond),
+                                text = String.format("%.1f tok/s", message.tokensPerSecond),
                                 color = JarvisAccentGreen,
                                 fontSize = 10.sp,
-                                fontFamily = JarvisMonoFont,
-                                fontWeight = FontWeight.Medium
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
                             )
                             if (message.generationDurationMs > 0) {
                                 Text(
-                                    text = "· ${String.format(Locale.getDefault(), "%.2f", message.generationDurationMs / 1000f)}s",
+                                    text = "• ${String.format("%.2f", message.generationDurationMs / 1000f)}s",
                                     color = JarvisTextSecondary,
                                     fontSize = 10.sp,
-                                    fontFamily = JarvisMonoFont
+                                    fontFamily = FontFamily.Monospace
                                 )
                             }
                         }
@@ -338,77 +343,77 @@ fun MessageBubble(
                 }
             }
 
-            // Bottom timestamp & accessible actions (48.dp min touch targets)
+            // Bottom action row (Timestamp, Copy status, Read aloud)
             Row(
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                modifier = Modifier
+                    .padding(top = 4.dp, start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = formattedTime,
-                    style = MaterialTheme.typography.labelSmall,
                     color = JarvisTextTertiary,
-                    fontFamily = JarvisMonoFont,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
                 )
 
                 if (!isUser && message.content.isNotBlank()) {
+                    // Copy action button
                     Surface(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(displayContent))
                             isCopied = true
                         },
-                        shape = RoundedCornerShape(JarvisRadii.xs),
-                        color = Color.Transparent,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color.Transparent
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(2.dp)
                         ) {
                             Icon(
                                 imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
                                 contentDescription = "Copiar mensaje",
                                 tint = if (isCopied) JarvisAccentGreen else JarvisTextSecondary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                             if (isCopied) {
                                 Text(
                                     text = "Copiado",
                                     color = JarvisAccentGreen,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
                                 )
                             }
                         }
                     }
 
+                    // TTS Voice synthesis button
                     Surface(
                         onClick = {
                             if (isSpeaking) onStopSpeakClick() else onSpeakClick(displayContent)
                         },
-                        shape = RoundedCornerShape(JarvisRadii.xs),
-                        color = if (isSpeaking) JarvisPrimary.copy(alpha = 0.14f) else Color.Transparent,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        shape = RoundedCornerShape(4.dp),
+                        color = if (isSpeaking) JarvisPrimary.copy(alpha = 0.15f) else Color.Transparent
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                         ) {
                             Icon(
                                 imageVector = if (isSpeaking) Icons.Default.GraphicEq else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isSpeaking) "Detener audio" else "Escuchar respuesta",
+                                contentDescription = if (isSpeaking) "Detener audio" else "Escuchar",
                                 tint = if (isSpeaking) JarvisPrimary else JarvisTextSecondary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             if (isSpeaking) {
                                 Text(
-                                    text = "Leyendo",
+                                    text = "Hablando...",
                                     color = JarvisPrimary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
                                 )
                             }
                         }
@@ -423,7 +428,7 @@ fun MessageBubble(
 fun GeneratingDotsIndicator(modifier: Modifier = Modifier) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val alpha1 by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0.2f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(500, easing = FastOutSlowInEasing),
@@ -432,7 +437,7 @@ fun GeneratingDotsIndicator(modifier: Modifier = Modifier) {
         label = "dot1"
     )
     val alpha2 by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0.2f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(500, delayMillis = 180, easing = FastOutSlowInEasing),
@@ -441,7 +446,7 @@ fun GeneratingDotsIndicator(modifier: Modifier = Modifier) {
         label = "dot2"
     )
     val alpha3 by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0.2f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(500, delayMillis = 360, easing = FastOutSlowInEasing),
@@ -475,9 +480,11 @@ fun GeneratingDotsIndicator(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = "Pensando...",
-            style = MaterialTheme.typography.bodySmall,
-            color = JarvisPrimaryLight
+            text = "Jarvis procesando señal...",
+            color = JarvisPrimaryLight,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace
         )
     }
 }
+

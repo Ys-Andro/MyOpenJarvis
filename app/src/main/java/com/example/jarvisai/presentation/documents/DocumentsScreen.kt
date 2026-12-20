@@ -5,89 +5,38 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.DocumentItem
-import com.example.jarvisai.presentation.components.JarvisCard
-import com.example.jarvisai.presentation.components.JarvisEmptyState
-import com.example.jarvisai.presentation.components.JarvisOutlinedButton
-import com.example.jarvisai.presentation.components.JarvisPrimaryButton
-import com.example.jarvisai.presentation.components.JarvisStatusPill
-import com.example.jarvisai.presentation.components.JarvisTopAppBar
-import com.example.jarvisai.ui.theme.JarvisAccentCyan
-import com.example.jarvisai.ui.theme.JarvisAccentRed
-import com.example.jarvisai.ui.theme.JarvisBackground
-import com.example.jarvisai.ui.theme.JarvisBorder
-import com.example.jarvisai.ui.theme.JarvisMonoFont
-import com.example.jarvisai.ui.theme.JarvisOnPrimary
-import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
-import com.example.jarvisai.ui.theme.JarvisSurface
-import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
-import com.example.jarvisai.ui.theme.JarvisTextPrimary
-import com.example.jarvisai.ui.theme.JarvisTextSecondary
-import com.example.jarvisai.ui.theme.JarvisTextTertiary
+import com.example.jarvisai.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val SUPPORTED_DOC_MIME_TYPES = arrayOf(
-    "application/pdf",
-    "text/plain",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "text/*",
-    "*/*"
-)
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
     viewModel: DocumentsViewModel,
@@ -116,155 +65,260 @@ fun DocumentsScreen(
     }
 
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .background(JarvisBackground),
+        modifier = modifier.fillMaxSize(),
         containerColor = JarvisBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            JarvisTopAppBar(
-                title = "Documentos",
-                subtitle = "PDF, DOCX, TXT y código",
-                onBackClick = onBackClick
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "DOCUMENTOS ANALIZADOS",
+                            color = JarvisPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Lectura profunda de PDF, Word, TXT y código",
+                            color = JarvisTextSecondary,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = JarvisPrimary
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            filePickerLauncher.launch(
+                                arrayOf(
+                                    "application/pdf",
+                                    "text/plain",
+                                    "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "text/*",
+                                    "application/*",
+                                    "*/*"
+                                )
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Subir documento",
+                            tint = JarvisPrimary
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisSurface)
             )
         },
         floatingActionButton = {
-            if (uiState.documents.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = { filePickerLauncher.launch(SUPPORTED_DOC_MIME_TYPES) },
-                    containerColor = JarvisPrimary,
-                    contentColor = JarvisOnPrimary,
-                    shape = RoundedCornerShape(JarvisRadii.md),
-                    modifier = Modifier.navigationBarsPadding(),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.UploadFile,
-                            contentDescription = null
+            ExtendedFloatingActionButton(
+                onClick = {
+                    filePickerLauncher.launch(
+                        arrayOf(
+                            "application/pdf",
+                            "text/plain",
+                            "application/msword",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "text/*",
+                            "*/*"
                         )
-                    },
-                    text = {
-                        Text(
-                            text = "Subir archivo",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                )
-            }
+                    )
+                },
+                containerColor = JarvisPrimary,
+                contentColor = JarvisBackground,
+                shape = RoundedCornerShape(16.dp),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.UploadFile,
+                        contentDescription = null
+                    )
+                },
+                text = {
+                    Text(
+                        text = "SUBIR DOCUMENTO",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            )
         }
     ) { paddingValues ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            contentAlignment = Alignment.TopCenter
+                .padding(paddingValues)
         ) {
-            when {
-                uiState.isLoading -> {
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
-                        modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CircularProgressIndicator(color = JarvisPrimary)
                         Text(
-                            text = "Analizando contenido del documento...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = JarvisTextSecondary
+                            text = "Jarvis analizando y extrayendo contenido...",
+                            color = JarvisTextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp
                         )
                     }
                 }
-
-                uiState.documents.isEmpty() -> {
-                    JarvisEmptyState(
-                        icon = Icons.Default.Description,
-                        title = "Aún no hay documentos",
-                        subtitle = "Sube archivos PDF, Word o texto para que Jarvis los analice y puedas hacer preguntas.",
-                        actionLabel = "Seleccionar archivo",
-                        onActionClick = { filePickerLauncher.launch(SUPPORTED_DOC_MIME_TYPES) },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = JarvisSpacing.maxContentWidth)
+            } else if (uiState.documents.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = JarvisTextSecondary.copy(alpha = 0.5f),
+                        modifier = Modifier.size(64.dp)
                     )
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = JarvisSpacing.maxContentWidth),
-                        contentPadding = PaddingValues(
-                            horizontal = JarvisSpacing.screenHorizontal,
-                            vertical = JarvisSpacing.screenVertical
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)
-                    ) {
-                        items(uiState.documents, key = { it.id }) { doc ->
-                            DocumentCard(
-                                document = doc,
-                                dateFormat = dateFormat,
-                                onClick = { viewModel.selectDocument(doc) },
-                                onConsultInChat = { onConsultInChat(doc) },
-                                onDelete = { viewModel.deleteDocument(doc.id) }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "No hay documentos analizados",
+                        color = JarvisTextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Sube archivos PDF, Word (DOCX) o TXT para que Jarvis los procese, extraiga su información y puedas hacerle preguntas.",
+                        color = JarvisTextSecondary,
+                        fontSize = 12.5.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 18.sp
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = {
+                            filePickerLauncher.launch(
+                                arrayOf(
+                                    "application/pdf",
+                                    "text/plain",
+                                    "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "*/*"
+                                )
                             )
-                        }
-                        item { Spacer(modifier = Modifier.height(72.dp)) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = JarvisPrimary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.UploadFile,
+                            contentDescription = null,
+                            tint = JarvisBackground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "SELECCIONAR ARCHIVO",
+                            color = JarvisBackground,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(uiState.documents, key = { it.id }) { doc ->
+                        DocumentCard(
+                            document = doc,
+                            dateFormat = dateFormat,
+                            onClick = { viewModel.selectDocument(doc) },
+                            onConsultInChat = { onConsultInChat(doc) },
+                            onDelete = { viewModel.deleteDocument(doc.id) }
+                        )
+                    }
+                    item {
+                        Spacer(modifier = Modifier.height(72.dp))
                     }
                 }
             }
 
+            // Document Reader Dialog / Modal Sheet
             uiState.selectedDocument?.let { doc ->
                 AlertDialog(
                     onDismissRequest = { viewModel.selectDocument(null) },
                     containerColor = JarvisSurface,
-                    shape = RoundedCornerShape(JarvisRadii.lg),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
                                 contentDescription = null,
                                 tint = JarvisPrimary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(24.dp)
                             )
-                            Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = doc.title,
-                                    style = MaterialTheme.typography.titleMedium,
                                     color = JarvisTextPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${doc.fileType} · ${dateFormat.format(Date(doc.createdAt))}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = JarvisTextSecondary
+                                    text = "${doc.fileType} • ${dateFormat.format(Date(doc.createdAt))}",
+                                    color = JarvisTextSecondary,
+                                    fontSize = 11.sp
                                 )
                             }
                         }
                     },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Contenido extraído",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = JarvisPrimary
+                                text = "EXTRACTO DE CONTENIDO ANALIZADO:",
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = JarvisPrimaryLight
                             )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 340.dp)
-                                    .clip(RoundedCornerShape(JarvisRadii.sm))
+                                    .heightIn(max = 350.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(JarvisSurfaceVariant)
-                                    .border(JarvisSizes.borderThin, JarvisBorder, RoundedCornerShape(JarvisRadii.sm))
-                                    .padding(JarvisSpacing.md)
+                                    .border(1.dp, JarvisBorder, RoundedCornerShape(8.dp))
+                                    .padding(12.dp)
                             ) {
                                 LazyColumn {
                                     item {
                                         Text(
                                             text = doc.content,
-                                            style = MaterialTheme.typography.bodySmall,
                                             color = JarvisTextPrimary,
-                                            fontFamily = JarvisMonoFont
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            fontFamily = FontFamily.Monospace
                                         )
                                     }
                                 }
@@ -272,22 +326,32 @@ fun DocumentsScreen(
                         }
                     },
                     confirmButton = {
-                        TextButton(
+                        Button(
                             onClick = {
                                 viewModel.selectDocument(null)
                                 onConsultInChat(doc)
                             },
-                            colors = ButtonDefaults.textButtonColors(contentColor = JarvisPrimary)
+                            colors = ButtonDefaults.buttonColors(containerColor = JarvisPrimary)
                         ) {
-                            Text("Preguntar en chat", fontWeight = FontWeight.SemiBold)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
+                                contentDescription = null,
+                                tint = JarvisBackground,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "CONSULTAR CON JARVIS",
+                                color = JarvisBackground,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
                         }
                     },
                     dismissButton = {
-                        TextButton(
-                            onClick = { viewModel.selectDocument(null) },
-                            colors = ButtonDefaults.textButtonColors(contentColor = JarvisTextSecondary)
-                        ) {
-                            Text("Cerrar")
+                        TextButton(onClick = { viewModel.selectDocument(null) }) {
+                            Text("CERRAR", color = JarvisTextSecondary, fontFamily = FontFamily.Monospace)
                         }
                     }
                 )
@@ -304,84 +368,132 @@ private fun DocumentCard(
     onConsultInChat: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val badgeColor = when (document.fileType.uppercase(Locale.getDefault())) {
-        "PDF" -> JarvisAccentRed
-        "DOCX", "DOC" -> JarvisAccentCyan
-        else -> JarvisPrimary
-    }
-
-    JarvisCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(JarvisSpacing.md),
-        onClick = onClick
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .border(1.dp, JarvisBorder, RoundedCornerShape(14.dp)),
+        color = JarvisSurfaceVariant,
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                JarvisStatusPill(
-                    text = document.fileType,
-                    color = badgeColor,
-                    useMono = true
-                )
-                Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                Surface(
+                    color = when (document.fileType) {
+                        "PDF" -> JarvisAccentRed.copy(alpha = 0.2f)
+                        "DOCX" -> Color(0xFF1E88E5).copy(alpha = 0.2f)
+                        else -> JarvisPrimary.copy(alpha = 0.2f)
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = document.fileType,
+                        color = when (document.fileType) {
+                            "PDF" -> JarvisAccentRed
+                            "DOCX" -> Color(0xFF64B5F6)
+                            else -> JarvisPrimary
+                        },
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = document.title,
-                        style = MaterialTheme.typography.titleSmall,
                         color = JarvisTextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = dateFormat.format(Date(document.createdAt)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JarvisTextSecondary
+                        color = JarvisTextSecondary,
+                        fontSize = 10.5.sp
                     )
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(32.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Default.DeleteOutline,
+                        imageVector = Icons.Default.Delete,
                         contentDescription = "Eliminar documento",
-                        tint = JarvisTextSecondary,
-                        modifier = Modifier.size(20.dp)
+                        tint = JarvisTextSecondary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            val snippet = remember(document.content) {
-                document.content.lines().filter { it.isNotBlank() }.take(2).joinToString(" ")
-            }
+            // Quick snippet
+            val snippet = document.content
+                .lines()
+                .filter { it.isNotBlank() }
+                .take(2)
+                .joinToString(" ")
             if (snippet.isNotBlank()) {
                 Text(
                     text = snippet,
-                    style = MaterialTheme.typography.bodySmall,
                     color = JarvisTextTertiary,
+                    fontSize = 11.sp,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 15.sp
                 )
             }
 
+            // Action row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                JarvisOutlinedButton(
-                    text = "Leer",
+                OutlinedButton(
                     onClick = onClick,
-                    accentColor = JarvisTextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                JarvisPrimaryButton(
-                    text = "Preguntar",
-                    icon = Icons.AutoMirrored.Filled.Chat,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = JarvisTextPrimary)
+                ) {
+                    Text(
+                        text = "LEER",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Button(
                     onClick = onConsultInChat,
-                    modifier = Modifier.weight(1.4f)
-                )
+                    modifier = Modifier.weight(1.5f),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = JarvisPrimary)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = null,
+                        tint = JarvisBackground,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "PREGUNTAR A JARVIS",
+                        color = JarvisBackground,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

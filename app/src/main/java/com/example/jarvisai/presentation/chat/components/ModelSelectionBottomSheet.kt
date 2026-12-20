@@ -1,7 +1,16 @@
 package com.example.jarvisai.presentation.chat.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,18 +30,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BubbleChart
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,32 +59,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.CloudAiModel
+import com.example.jarvisai.domain.model.ModelAvailabilityStatus
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
-import com.example.jarvisai.presentation.components.JARVIS_PROVIDER_VISUALS
-import com.example.jarvisai.presentation.components.JarvisEmptyState
-import com.example.jarvisai.presentation.components.JarvisIconBadge
-import com.example.jarvisai.presentation.components.JarvisSearchField
-import com.example.jarvisai.presentation.components.JarvisStatusPill
-import com.example.jarvisai.presentation.components.JarvisSubtleDivider
-import com.example.jarvisai.presentation.components.providerVisuals
+import com.example.jarvisai.ui.theme.JarvisAccentCyan
 import com.example.jarvisai.ui.theme.JarvisAccentGold
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
+import com.example.jarvisai.ui.theme.JarvisAccentOrange
 import com.example.jarvisai.ui.theme.JarvisAccentRed
+import com.example.jarvisai.ui.theme.JarvisBackground
 import com.example.jarvisai.ui.theme.JarvisBorder
+import com.example.jarvisai.ui.theme.JarvisBorderGlow
 import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
+import com.example.jarvisai.ui.theme.JarvisPrimaryLight
 import com.example.jarvisai.ui.theme.JarvisSurface
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
-import com.example.jarvisai.ui.theme.JarvisTextTertiary
+
+const val SHOW_ADVANCED_PROVIDERS = true
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,10 +107,18 @@ fun ModelSelectionBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var selectedProviderFilter by remember { mutableStateOf<ModelProvider?>(null) }
-    var filterOnlyMultimodal by remember { mutableStateOf(false) }
 
     val allModels = remember(discoveredModelsByProvider) {
-        val base = ModelRegistry.ALL_MODELS
+        val base = if (SHOW_ADVANCED_PROVIDERS) {
+            ModelRegistry.ALL_MODELS
+        } else {
+            ModelRegistry.ALL_MODELS.filter {
+                it.provider != ModelProvider.DEEPSEEK &&
+                    it.provider != ModelProvider.OPENROUTER &&
+                    it.provider != ModelProvider.OPENAI &&
+                    it.provider != ModelProvider.ANTHROPIC
+            }
+        }
         val knownIds = base.map { it.id }.toSet()
         val dynamic = discoveredModelsByProvider.values.flatten()
             .filter { it.isNotBlank() && it !in knownIds }
@@ -98,25 +126,19 @@ fun ModelSelectionBottomSheet(
             .mapNotNull { id -> CloudAiModel.findByIdOrNull(id, discoveredModelsByProvider) }
         base + dynamic
     }
-
     val currentModel = remember(selectedModelId, discoveredModelsByProvider) {
         CloudAiModel.findByIdOrNull(selectedModelId, discoveredModelsByProvider)
     }
 
-    val groupedModels = remember(searchQuery, selectedProviderFilter, filterOnlyMultimodal, allModels) {
-        val filtered = allModels.filter { model ->
+    val filteredModels = remember(searchQuery, selectedProviderFilter, allModels) {
+        allModels.filter { model ->
             val matchesProvider = selectedProviderFilter == null || model.provider == selectedProviderFilter
-            val matchesVision = !filterOnlyMultimodal || model.modalities.supportsImages
             val matchesSearch = searchQuery.isBlank() ||
                 model.id.contains(searchQuery, ignoreCase = true) ||
                 model.name.contains(searchQuery, ignoreCase = true) ||
                 model.provider.displayName.contains(searchQuery, ignoreCase = true) ||
                 model.description.contains(searchQuery, ignoreCase = true)
-            matchesProvider && matchesVision && matchesSearch
-        }
-        JARVIS_PROVIDER_VISUALS.mapNotNull { meta ->
-            val items = filtered.filter { it.provider == meta.provider }
-            if (items.isEmpty()) null else meta.provider to items
+            matchesProvider && matchesSearch
         }
     }
 
@@ -126,269 +148,817 @@ fun ModelSelectionBottomSheet(
         containerColor = JarvisSurfaceElevated,
         scrimColor = Color.Black.copy(alpha = 0.72f),
         dragHandle = {
-            Box(
+            Surface(
                 modifier = Modifier
                     .padding(vertical = 10.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(JarvisRadii.pill))
-                    .background(JarvisBorder)
-            )
+                    .width(44.dp)
+                    .height(4.dp),
+                shape = RoundedCornerShape(2.dp),
+                color = JarvisPrimary.copy(alpha = 0.6f)
+            ) {}
         },
-        shape = RoundedCornerShape(topStart = JarvisRadii.xl, topEnd = JarvisRadii.xl),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = JarvisSpacing.md)
+                .padding(bottom = 12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = JarvisSpacing.lg, vertical = JarvisSpacing.xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Modelos de IA",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = JarvisTextPrimary
-                    )
-                    Text(
-                        text = "${allModels.size} modelos en ${JARVIS_PROVIDER_VISUALS.size} proveedores",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JarvisTextSecondary
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Cerrar selector",
-                        tint = JarvisTextSecondary
-                    )
-                }
-            }
+            // HUD Tactical Header
+            SheetHeader(
+                activeModelName = currentModel?.name ?: "Desconocido ($selectedModelId)",
+                totalCount = allModels.size,
+                onDismiss = onDismiss
+            )
 
+            // Search Bar & Filter Chips
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = JarvisSpacing.lg, vertical = JarvisSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                JarvisSearchField(
+                // Search Input Field
+                TacticalSearchBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "Buscar modelo o proveedor..."
+                    onClear = { searchQuery = "" }
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
-                ) {
-                    FilterChipPill(
-                        label = "Todos",
-                        icon = Icons.Default.Layers,
-                        isSelected = selectedProviderFilter == null && !filterOnlyMultimodal,
-                        accentColor = JarvisPrimary,
-                        onClick = {
-                            selectedProviderFilter = null
-                            filterOnlyMultimodal = false
-                        }
-                    )
-
-                    FilterChipPill(
-                        label = "Con visión",
-                        icon = Icons.Default.Image,
-                        isSelected = filterOnlyMultimodal,
-                        accentColor = JarvisAccentGreen,
-                        onClick = { filterOnlyMultimodal = !filterOnlyMultimodal }
-                    )
-
-                    JARVIS_PROVIDER_VISUALS.forEach { meta ->
-                        FilterChipPill(
-                            label = meta.shortName,
-                            icon = meta.icon,
-                            isSelected = selectedProviderFilter == meta.provider,
-                            accentColor = meta.brandColor,
-                            onClick = {
-                                selectedProviderFilter = if (selectedProviderFilter == meta.provider) {
-                                    null
-                                } else {
-                                    meta.provider
-                                }
-                            }
-                        )
-                    }
-                }
+                // Category Filter Pills (Horizontal scroll)
+                ProviderFilterChipsRow(
+                    selectedProvider = selectedProviderFilter,
+                    onSelectProvider = { selectedProviderFilter = it }
+                )
             }
 
-            JarvisSubtleDivider()
+            Spacer(modifier = Modifier.height(6.dp))
 
+            // Models Lazy Column
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 460.dp),
-                contentPadding = PaddingValues(
-                    horizontal = JarvisSpacing.lg,
-                    vertical = JarvisSpacing.md
-                ),
-                verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+                    .heightIn(max = 440.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (currentModel == null && searchQuery.isBlank()) {
-                    item(key = "unknown_model_warning") {
-                        Surface(
-                            shape = RoundedCornerShape(JarvisRadii.md),
-                            color = JarvisAccentRed.copy(alpha = 0.1f),
-                            border = BorderStroke(JarvisSizes.border, JarvisAccentRed.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(JarvisSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Modelo no registrado: $selectedModelId",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = JarvisAccentRed
-                                )
-                                Text(
-                                    text = "El identificador activo no pertenece al catálogo verificado. Elige un modelo válido.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = JarvisTextSecondary
-                                )
-                            }
+                // Active Model Spotlight Banner (only if no search active)
+                if (searchQuery.isBlank() && selectedProviderFilter == null) {
+                    item {
+                        if (currentModel != null) {
+                            ActiveModelSpotlightCard(
+                                model = currentModel,
+                                isReady = isProviderReady(currentModel.provider)
+                            )
+                        } else {
+                            UnknownModelSpotlightCard(selectedModelId = selectedModelId)
                         }
                     }
                 }
 
-                if (groupedModels.isEmpty()) {
-                    item(key = "empty_models") {
-                        JarvisEmptyState(
-                            icon = Icons.Default.Search,
-                            title = "Sin coincidencias",
-                            subtitle = if (filterOnlyMultimodal) {
-                                "Ningún modelo compatible con imágenes coincide con el filtro actual."
-                            } else {
-                                "No encontramos modelos para \"$searchQuery\"."
+                if (filteredModels.isEmpty()) {
+                    item {
+                        EmptyModelsState(query = searchQuery)
+                    }
+                } else {
+                    items(
+                        items = filteredModels,
+                        key = { it.id }
+                    ) { model ->
+                        val isSelected = model.id == selectedModelId
+                        val isReady = isProviderReady(model.provider)
+
+                        TacticalModelCard(
+                            model = model,
+                            isSelected = isSelected,
+                            isReady = isReady,
+                            onClick = {
+                                onModelSelected(model.id)
+                                onDismiss()
                             }
                         )
                     }
-                } else {
-                    groupedModels.forEach { (provider, models) ->
-                        val meta = providerVisuals(provider)
-                        val isReady = isProviderReady(provider)
+                }
+            }
 
-                        item(key = "header_${provider.id}") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = JarvisSpacing.xs, bottom = JarvisSpacing.xxs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Bottom Actions Bar (Settings Quick Jump)
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onConfigureKeysClick()
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = JarvisSurface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, JarvisBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = JarvisAccentCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "CONFIGURAR CLAVES API Y MOTORES",
+                            color = JarvisTextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+
+                    Text(
+                        text = "AJUSTES →",
+                        color = JarvisAccentCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetHeader(
+    activeModelName: String,
+    totalCount: Int,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(JarvisAccentCyan)
+                )
+                Text(
+                    text = "NEURAL CORE // ARQUITECTURAS IA",
+                    color = JarvisAccentCyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+            }
+            Text(
+                text = "Centro de Selección de Modelos",
+                color = JarvisTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "$totalCount modelos disponibles",
+                color = JarvisTextSecondary,
+                fontSize = 10.5.sp
+            )
+        }
+
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .size(32.dp)
+                .background(JarvisSurface, CircleShape)
+                .border(1.dp, JarvisBorder, CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Cerrar",
+                tint = JarvisTextSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TacticalSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = JarvisSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = JarvisPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Buscar por nombre, proveedor o capacidad...",
+                        color = JarvisTextSecondary.copy(alpha = 0.6f),
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    textStyle = TextStyle(
+                        color = JarvisTextPrimary,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    singleLine = true,
+                    cursorBrush = SolidColor(JarvisAccentCyan),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (query.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Limpiar",
+                    tint = JarvisTextSecondary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { onClear() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderFilterChipsRow(
+    selectedProvider: ModelProvider?,
+    onSelectProvider: (ModelProvider?) -> Unit
+) {
+    val scrollState = rememberScrollState()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // "TODOS" Chip
+        ProviderChip(
+            label = "TODOS",
+            icon = Icons.Default.Layers,
+            isSelected = selectedProvider == null,
+            brandColor = JarvisAccentCyan,
+            onClick = { onSelectProvider(null) }
+        )
+
+        // Gemini Chip
+        ProviderChip(
+            label = "⚡ GEMINI",
+            icon = Icons.Default.AutoAwesome,
+            isSelected = selectedProvider == ModelProvider.GEMINI,
+            brandColor = Color(0xFF4285F4),
+            onClick = { onSelectProvider(ModelProvider.GEMINI) }
+        )
+
+        // NVIDIA Chip
+        ProviderChip(
+            label = "🟢 NVIDIA",
+            icon = Icons.Default.Memory,
+            isSelected = selectedProvider == ModelProvider.NVIDIA,
+            brandColor = Color(0xFF76B900),
+            onClick = { onSelectProvider(ModelProvider.NVIDIA) }
+        )
+
+        // Groq Chip
+        ProviderChip(
+            label = "🚀 GROQ",
+            icon = Icons.Default.Lightbulb,
+            isSelected = selectedProvider == ModelProvider.GROQ,
+            brandColor = Color(0xFFF55036),
+            onClick = { onSelectProvider(ModelProvider.GROQ) }
+        )
+
+        if (SHOW_ADVANCED_PROVIDERS) {
+            // OpenAI Chip
+            ProviderChip(
+                label = "🌐 OPENAI",
+                icon = Icons.Default.Code,
+                isSelected = selectedProvider == ModelProvider.OPENAI,
+                brandColor = Color(0xFF10A37F),
+                onClick = { onSelectProvider(ModelProvider.OPENAI) }
+            )
+
+            // DeepSeek Chip
+            ProviderChip(
+                label = "🔮 DEEPSEEK",
+                icon = Icons.Default.BubbleChart,
+                isSelected = selectedProvider == ModelProvider.DEEPSEEK,
+                brandColor = Color(0xFF0070F3),
+                onClick = { onSelectProvider(ModelProvider.DEEPSEEK) }
+            )
+
+            // Anthropic Chip
+            ProviderChip(
+                label = "🎭 CLAUDE",
+                icon = Icons.Default.AutoAwesome,
+                isSelected = selectedProvider == ModelProvider.ANTHROPIC,
+                brandColor = Color(0xFFD97706),
+                onClick = { onSelectProvider(ModelProvider.ANTHROPIC) }
+            )
+
+            // OpenRouter Chip
+            ProviderChip(
+                label = "🔀 OPENROUTER",
+                icon = Icons.Default.Settings,
+                isSelected = selectedProvider == ModelProvider.OPENROUTER,
+                brandColor = Color(0xFF8B5CF6),
+                onClick = { onSelectProvider(ModelProvider.OPENROUTER) }
+            )
+
+            // Custom OpenAI Chip
+            ProviderChip(
+                label = "🖥️ PROPIO",
+                icon = Icons.Default.Code,
+                isSelected = selectedProvider == ModelProvider.CUSTOM_OPENAI,
+                brandColor = Color(0xFF00B0FF),
+                onClick = { onSelectProvider(ModelProvider.CUSTOM_OPENAI) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderChip(
+    label: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    brandColor: Color,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) brandColor.copy(alpha = 0.2f) else JarvisSurface,
+        label = "chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) brandColor else JarvisBorder,
+        label = "chip_border"
+    )
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isSelected) brandColor else JarvisTextSecondary,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = label,
+                color = if (isSelected) JarvisTextPrimary else JarvisTextSecondary,
+                fontSize = 9.5.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveModelSpotlightCard(
+    model: CloudAiModel,
+    isReady: Boolean
+) {
+    val brandColor = getProviderColor(model.provider)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = JarvisSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisBorderGlow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            brandColor.copy(alpha = 0.15f),
+                            JarvisSurface
+                        )
+                    )
+                )
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(brandColor.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .border(1.dp, brandColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = getProviderIcon(model.provider),
+                            contentDescription = null,
+                            tint = brandColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "ACTIVO EN ESTA SESIÓN",
+                                color = JarvisAccentCyan,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Surface(
+                                color = if (isReady) JarvisAccentGreen.copy(alpha = 0.2f) else JarvisAccentRed.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(4.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    JarvisIconBadge(
-                                        icon = meta.icon,
-                                        tint = meta.brandColor,
-                                        size = 28.dp,
-                                        iconSize = 15.dp,
-                                        cornerRadius = JarvisRadii.xs
-                                    )
-                                    Text(
-                                        text = meta.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = JarvisTextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "(${models.size})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = JarvisTextTertiary
-                                    )
-                                }
-
-                                JarvisStatusPill(
-                                    text = if (isReady) "Configurado" else "Sin clave",
-                                    color = if (isReady) JarvisAccentGreen else JarvisAccentGold,
-                                    showDot = true
+                                Text(
+                                    text = if (isReady) "OPERATIVO" else "CONFIGURAR",
+                                    color = if (isReady) JarvisAccentGreen else JarvisAccentRed,
+                                    fontSize = 7.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
 
-                        items(
-                            items = models,
-                            key = { it.id }
-                        ) { model ->
-                            GroupedModelCard(
-                                model = model,
-                                isSelected = model.id == selectedModelId,
-                                isProviderReady = isReady,
-                                brandColor = meta.brandColor,
-                                onClick = {
-                                    onModelSelected(model.id)
-                                    onDismiss()
-                                }
+                        Text(
+                            text = model.name,
+                            color = JarvisTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = "${model.provider.displayName} • ${formatContextLength(model.defaultContextLength)}",
+                            color = JarvisTextSecondary,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Activo",
+                    tint = JarvisAccentCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnknownModelSpotlightCard(selectedModelId: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF231317),
+        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisAccentRed),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "MODELO NO REGISTRADO: $selectedModelId",
+                color = JarvisAccentRed,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Este identificador no existe en el registro verificado. Selecciona un modelo válido debajo.",
+                color = JarvisTextSecondary,
+                fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun TacticalModelCard(
+    model: CloudAiModel,
+    isSelected: Boolean,
+    isReady: Boolean,
+    onClick: () -> Unit
+) {
+    val brandColor = getProviderColor(model.provider)
+    val cardBg = if (isSelected) brandColor.copy(alpha = 0.08f) else JarvisSurface
+    val borderColor = if (isSelected) JarvisAccentCyan else JarvisBorder.copy(alpha = 0.6f)
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = cardBg,
+        border = androidx.compose.foundation.BorderStroke(
+            if (isSelected) 1.5.dp else 1.dp,
+            borderColor
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Left Accent Strip & Icon
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(brandColor.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                    .border(1.dp, brandColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = getProviderIcon(model.provider),
+                    contentDescription = null,
+                    tint = brandColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            // Info Body
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = model.name,
+                        color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    // Context Tag
+                    Surface(
+                        color = JarvisBackground.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, JarvisBorder)
+                    ) {
+                        Text(
+                            text = formatContextLength(model.defaultContextLength),
+                            color = JarvisAccentCyan,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+
+                    // Availability Status Tag
+                    val availColor = when (model.availabilityStatus) {
+                        ModelAvailabilityStatus.ACTIVE -> JarvisAccentGreen
+                        ModelAvailabilityStatus.PREVIEW -> JarvisAccentCyan
+                        ModelAvailabilityStatus.DEPRECATED -> JarvisAccentOrange
+                        ModelAvailabilityStatus.DYNAMIC -> JarvisAccentCyan
+                    }
+                    Surface(
+                        color = availColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, availColor.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = model.availabilityStatus.displayLabel.uppercase(),
+                            color = availColor,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+
+                    // Ready / No Key Status Tag
+                    Surface(
+                        color = if (isReady) JarvisAccentGreen.copy(alpha = 0.15f) else JarvisAccentOrange.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            0.5.dp,
+                            if (isReady) JarvisAccentGreen.copy(alpha = 0.5f) else JarvisAccentOrange.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Text(
+                            text = if (isReady) "LISTO" else "SIN CLAVE",
+                            color = if (isReady) JarvisAccentGreen else JarvisAccentOrange,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(3.dp))
+
+                Text(
+                    text = model.description,
+                    color = JarvisTextSecondary,
+                    fontSize = 9.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (model.knownRestrictions.isNotEmpty()) {
+                    Text(
+                        text = model.knownRestrictions.first(),
+                        color = if (model.availabilityStatus == ModelAvailabilityStatus.DEPRECATED) JarvisAccentOrange else JarvisTextSecondary.copy(alpha = 0.78f),
+                        fontSize = 8.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Feature pills
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = model.provider.displayName,
+                        color = brandColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "•",
+                        color = JarvisBorder,
+                        fontSize = 8.sp
+                    )
+                    getModelTags(model).forEach { tag ->
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = JarvisBackground.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = tag,
+                                color = JarvisTextSecondary,
+                                fontSize = 7.5.sp,
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(JarvisSpacing.sm))
-
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onConfigureKeysClick()
-                },
-                shape = RoundedCornerShape(JarvisRadii.md),
-                color = JarvisSurface,
-                border = BorderStroke(JarvisSizes.border, JarvisBorder),
+            // Selection Indicator Radio / Check
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = JarvisSpacing.lg)
-                    .heightIn(min = JarvisSizes.minTouchTarget)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) JarvisAccentCyan else JarvisBackground)
+                    .border(
+                        1.dp,
+                        if (isSelected) JarvisAccentCyan else JarvisBorder,
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = JarvisSpacing.md, vertical = JarvisSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = JarvisPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Administrar proveedores y claves API",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = JarvisTextPrimary
-                        )
-                    }
+                if (isSelected) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = JarvisPrimary,
-                        modifier = Modifier.size(18.dp)
+                        tint = JarvisBackground,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EmptyModelsState(query: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = JarvisTextSecondary.copy(alpha = 0.5f),
+            modifier = Modifier.size(32.dp)
+        )
+        Text(
+            text = "NO SE ENCONTRARON MODELOS",
+            color = JarvisTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            text = "Ningún modelo coincide con \"$query\"",
+            color = JarvisTextSecondary,
+            fontSize = 10.sp
+        )
+    }
+}
+
+private fun getProviderColor(provider: ModelProvider): Color = when (provider) {
+    ModelProvider.GEMINI -> Color(0xFF4285F4)
+    ModelProvider.NVIDIA -> Color(0xFF76B900)
+    ModelProvider.OPENAI -> Color(0xFF10A37F)
+    ModelProvider.DEEPSEEK -> Color(0xFF0070F3)
+    ModelProvider.GROQ -> Color(0xFFF55036)
+    ModelProvider.ANTHROPIC -> Color(0xFFD97706)
+    ModelProvider.OPENROUTER -> Color(0xFF8B5CF6)
+    ModelProvider.CUSTOM_OPENAI -> Color(0xFF00B0FF)
+}
+
+private fun getProviderIcon(provider: ModelProvider): ImageVector = when (provider) {
+    ModelProvider.GEMINI -> Icons.Default.AutoAwesome
+    ModelProvider.NVIDIA -> Icons.Default.Memory
+    ModelProvider.GROQ -> Icons.Default.Lightbulb
+    ModelProvider.DEEPSEEK -> Icons.Default.BubbleChart
+    ModelProvider.CUSTOM_OPENAI -> Icons.Default.Code
+    else -> Icons.Default.Settings
+}
+
+private fun formatContextLength(tokens: Int): String = when {
+    tokens >= 1_000_000 -> "${tokens / 1_000_000}M ctx"
+    tokens >= 1000 -> "${tokens / 1000}K ctx"
+    else -> "$tokens ctx"
+}
+
+private fun getModelTags(model: CloudAiModel): List<String> = buildList {
+    if (model.modalities.supportsText) add("Texto")
+    if (model.modalities.supportsImages) add("Imágenes")
+    if (model.modalities.supportsAudio) add("Audio")
+    if (model.modalities.supportsVideo) add("Vídeo")
+    if (model.generationCapabilities.supportsReasoning) add("Razonamiento")
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,10 +35,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -48,21 +47,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.jarvisai.presentation.components.JarvisIconBadge
 import com.example.jarvisai.ui.theme.JarvisAccentRed
-import com.example.jarvisai.ui.theme.JarvisBodyFont
 import com.example.jarvisai.ui.theme.JarvisBorder
-import com.example.jarvisai.ui.theme.JarvisOnPrimary
+import com.example.jarvisai.ui.theme.JarvisBorderGlow
 import com.example.jarvisai.ui.theme.JarvisPrimary
 import com.example.jarvisai.ui.theme.JarvisPrimaryLight
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
 import com.example.jarvisai.ui.theme.JarvisSurface
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
 import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
@@ -90,8 +84,8 @@ fun ChatInputBar(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "arc_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.8f,
+        initialValue = 0.4f,
+        targetValue = 0.9f,
         animationSpec = infiniteRepeatable(
             animation = tween(1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -106,7 +100,7 @@ fun ChatInputBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = JarvisSpacing.md, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         // Preview thumbnail for attached image
         AnimatedVisibility(
@@ -116,33 +110,32 @@ fun ChatInputBar(
         ) {
             Box(
                 modifier = Modifier
-                    .padding(bottom = JarvisSpacing.sm)
-                    .size(88.dp)
+                    .padding(bottom = 8.dp)
+                    .size(width = 84.dp, height = 84.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(JarvisSurfaceElevated)
+                    .border(1.dp, JarvisPrimary, RoundedCornerShape(12.dp))
             ) {
                 AsyncImage(
                     model = attachedImageUri,
-                    contentDescription = "Vista previa de imagen adjunta",
+                    contentDescription = "Vista previa imagen",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(JarvisRadii.sm))
-                        .background(JarvisSurfaceElevated)
-                        .border(JarvisSizes.border, JarvisPrimary.copy(alpha = 0.6f), RoundedCornerShape(JarvisRadii.sm))
+                    modifier = Modifier.matchParentSize()
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .minimumInteractiveComponentSize()
-                        .size(26.dp)
+                        .padding(4.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.82f))
+                        .background(Color.Black.copy(alpha = 0.8f))
                         .clickable { onRemoveImageClick() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Quitar imagen",
-                        tint = Color.White,
+                        tint = JarvisPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -157,59 +150,73 @@ fun ChatInputBar(
         ) {
             Row(
                 modifier = Modifier
-                    .padding(bottom = JarvisSpacing.sm)
+                    .padding(bottom = 8.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(JarvisRadii.sm))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(JarvisSurfaceElevated)
-                    .border(JarvisSizes.border, JarvisPrimary.copy(alpha = 0.4f), RoundedCornerShape(JarvisRadii.sm))
-                    .padding(start = JarvisSpacing.sm, end = JarvisSpacing.xxs, top = JarvisSpacing.xs, bottom = JarvisSpacing.xs),
+                    .border(1.dp, JarvisPrimary.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                JarvisIconBadge(
-                    icon = Icons.Default.Description,
-                    tint = JarvisPrimary,
-                    size = JarvisSizes.iconContainerSm,
-                    iconSize = JarvisSizes.iconSm
-                )
-                Spacer(modifier = Modifier.width(JarvisSpacing.sm))
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(JarvisPrimary.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = JarvisPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = attachedDocumentTitle ?: "Documento",
-                        style = MaterialTheme.typography.labelLarge,
                         color = JarvisTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1
                     )
                     Text(
-                        text = "Archivo ${attachedDocumentType ?: "TXT"} adjunto",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JarvisTextSecondary
+                        text = "Documento ${attachedDocumentType ?: "TXT"} vinculado al prompt",
+                        color = JarvisTextSecondary,
+                        fontSize = 10.sp
                     )
                 }
-                IconButton(onClick = onRemoveDocumentClick) {
+                IconButton(
+                    onClick = onRemoveDocumentClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Quitar documento",
                         tint = JarvisTextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         }
 
-        // Main input capsule with 48.dp touch targets on all actions
+        // Main Tactical Input Capsule
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(JarvisRadii.xl))
+                .clip(RoundedCornerShape(26.dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(JarvisSurfaceElevated, JarvisSurface)
+                        colors = listOf(
+                            JarvisSurfaceElevated,
+                            JarvisSurface
+                        )
                     )
                 )
                 .border(
-                    width = JarvisSizes.border,
+                    width = 1.dp,
                     brush = if (canSend) {
                         Brush.horizontalGradient(
                             listOf(
@@ -221,60 +228,83 @@ fun ChatInputBar(
                     } else {
                         SolidColor(JarvisBorder)
                     },
-                    shape = RoundedCornerShape(JarvisRadii.xl)
+                    shape = RoundedCornerShape(26.dp)
                 )
-                .padding(horizontal = JarvisSpacing.xs, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onPickImageClick,
-                enabled = isEnabled && !isGenerating
+            // Media Pickers Group (Image & Docs & Mic)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.AddPhotoAlternate,
-                    contentDescription = "Adjuntar imagen",
-                    tint = if (!attachedImageUri.isNullOrBlank()) JarvisPrimary else JarvisTextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
+                // Image Picker Button
+                Surface(
+                    onClick = onPickImageClick,
+                    enabled = isEnabled && !isGenerating,
+                    shape = CircleShape,
+                    color = if (!attachedImageUri.isNullOrBlank()) JarvisPrimary.copy(alpha = 0.2f) else Color.Transparent,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AddPhotoAlternate,
+                            contentDescription = "Adjuntar imagen",
+                            tint = if (!attachedImageUri.isNullOrBlank()) JarvisPrimary else JarvisTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                // Document Picker Button
+                Surface(
+                    onClick = onPickDocumentClick,
+                    enabled = isEnabled && !isGenerating,
+                    shape = CircleShape,
+                    color = if (!attachedDocumentTitle.isNullOrBlank()) JarvisPrimary.copy(alpha = 0.2f) else Color.Transparent,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AttachFile,
+                            contentDescription = "Adjuntar documento (PDF, TXT, DOCX)",
+                            tint = if (!attachedDocumentTitle.isNullOrBlank()) JarvisPrimary else JarvisTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                // Voice Dictation / Mic Button
+                Surface(
+                    onClick = onMicClick,
+                    enabled = isEnabled && !isGenerating,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Dictado por voz",
+                            tint = JarvisTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
 
-            IconButton(
-                onClick = onPickDocumentClick,
-                enabled = isEnabled && !isGenerating
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AttachFile,
-                    contentDescription = "Adjuntar documento",
-                    tint = if (!attachedDocumentTitle.isNullOrBlank()) JarvisPrimary else JarvisTextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onMicClick,
-                enabled = isEnabled && !isGenerating
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Dictado por voz",
-                    tint = JarvisTextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
+            // Text Input Box
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (inputText.isEmpty() && attachedImageUri.isNullOrBlank() && attachedDocumentTitle.isNullOrBlank()) {
                     Text(
-                        text = if (isEnabled) "Escribe a Jarvis..." else "Configura una clave en Ajustes",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = if (isEnabled) "Comando o consulta para Jarvis..." else "Configura tu API Key para chatear...",
                         color = JarvisTextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 14.sp
                     )
                 }
 
@@ -284,7 +314,6 @@ fun ChatInputBar(
                     enabled = !isGenerating,
                     textStyle = TextStyle(
                         color = JarvisTextPrimary,
-                        fontFamily = JarvisBodyFont,
                         fontSize = 15.sp,
                         lineHeight = 20.sp
                     ),
@@ -294,42 +323,48 @@ fun ChatInputBar(
                 )
             }
 
-            // Primary Send / Stop button with guaranteed 48.dp touch target
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            isGenerating -> JarvisAccentRed
-                            canSend -> JarvisPrimary
-                            else -> JarvisSurfaceVariant
-                        }
-                    )
-                    .then(
-                        if (!isGenerating && canSend) {
-                            Modifier.border(JarvisSizes.border, JarvisPrimaryLight.copy(alpha = 0.7f), CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(
-                        enabled = isGenerating || canSend,
-                        onClick = { if (isGenerating) onStopClick() else onSendClick() }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isGenerating) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (isGenerating) "Detener generación" else "Enviar mensaje",
-                    tint = when {
-                        isGenerating -> Color.White
-                        canSend -> JarvisOnPrimary
-                        else -> JarvisTextTertiary
-                    },
-                    modifier = Modifier.size(19.dp)
-                )
+            // Primary Action Button (Arc Reactor Send or Emergency Stop)
+            if (isGenerating) {
+                Surface(
+                    onClick = onStopClick,
+                    shape = CircleShape,
+                    color = JarvisAccentRed,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = "Detener generación",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = onSendClick,
+                    enabled = canSend,
+                    shape = CircleShape,
+                    color = if (canSend) JarvisPrimary else JarvisSurfaceVariant,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .then(
+                            if (canSend) {
+                                Modifier.border(1.dp, JarvisPrimaryLight, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Enviar mensaje",
+                            tint = if (canSend) Color(0xFF001F28) else JarvisTextTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
     }

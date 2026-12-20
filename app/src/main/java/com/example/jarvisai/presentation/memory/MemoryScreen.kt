@@ -1,64 +1,29 @@
 package com.example.jarvisai.presentation.memory
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.MemoryItem
-import com.example.jarvisai.presentation.components.JarvisCard
-import com.example.jarvisai.presentation.components.JarvisEmptyState
-import com.example.jarvisai.presentation.components.JarvisStatusPill
-import com.example.jarvisai.presentation.components.JarvisTopAppBar
-import com.example.jarvisai.presentation.components.jarvisOutlinedFieldColors
-import com.example.jarvisai.ui.theme.JarvisAccentRed
-import com.example.jarvisai.ui.theme.JarvisBackground
-import com.example.jarvisai.ui.theme.JarvisOnPrimary
-import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSpacing
-import com.example.jarvisai.ui.theme.JarvisSurface
-import com.example.jarvisai.ui.theme.JarvisTextPrimary
-import com.example.jarvisai.ui.theme.JarvisTextSecondary
+import com.example.jarvisai.ui.theme.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryScreen(
     viewModel: MemoryViewModel,
@@ -72,15 +37,30 @@ fun MemoryScreen(
     var categoryInput by remember { mutableStateOf("Personal") }
 
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .background(JarvisBackground),
+        modifier = modifier.fillMaxSize(),
         containerColor = JarvisBackground,
         topBar = {
-            JarvisTopAppBar(
-                title = "Memoria",
-                subtitle = if (memories.isEmpty()) "Sin notas guardadas" else "${memories.size} notas activas",
-                onBackClick = onBackClick
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "NOTAS Y RECUERDOS",
+                        color = JarvisTextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Regresar",
+                            tint = JarvisPrimary
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisSurface)
             )
         },
         floatingActionButton = {
@@ -92,131 +72,137 @@ fun MemoryScreen(
                     showAddDialog = true
                 },
                 containerColor = JarvisPrimary,
-                contentColor = JarvisOnPrimary,
-                shape = CircleShape,
-                modifier = Modifier.navigationBarsPadding()
+                contentColor = JarvisBackground
             ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir nota")
+                Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir Nota")
             }
         }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
+                .padding(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = JarvisSpacing.maxContentWidth)
-                    .padding(horizontal = JarvisSpacing.screenHorizontal, vertical = JarvisSpacing.screenVertical)
-            ) {
-                Text(
-                    text = "Guarda datos y preferencias para que Jarvis los tenga presentes al responderte.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = JarvisTextSecondary,
-                    modifier = Modifier.padding(bottom = JarvisSpacing.lg)
-                )
+            Text(
+                text = "Guarda datos importantes para que el asistente los tenga en cuenta al responderte.",
+                color = JarvisTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
 
-                if (memories.isEmpty()) {
-                    JarvisEmptyState(
-                        icon = Icons.Default.Memory,
-                        title = "Aún no hay notas en memoria",
-                        subtitle = "Añade datos clave sobre ti, tu trabajo o tus preferencias.",
-                        actionLabel = "Añadir nota",
-                        onActionClick = {
-                            keyInput = ""
-                            valueInput = ""
-                            categoryInput = "Personal"
-                            showAddDialog = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
-                    ) {
-                        items(memories, key = { it.id }) { memory ->
-                            MemoryItemCard(
-                                memory = memory,
-                                onDelete = { viewModel.deleteMemory(memory.id) }
-                            )
-                        }
-                        item { Spacer(modifier = Modifier.height(72.dp)) }
+            if (memories.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Memory,
+                            contentDescription = null,
+                            tint = JarvisPrimary.copy(alpha = 0.5f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "No hay notas guardadas",
+                            color = JarvisTextSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(memories, key = { it.id }) { memory ->
+                        MemoryItemCard(
+                            memory = memory,
+                            onDelete = { viewModel.deleteMemory(memory.id) }
+                        )
                     }
                 }
             }
         }
 
         if (showAddDialog) {
-            val fieldShape = RoundedCornerShape(JarvisRadii.sm)
             AlertDialog(
                 onDismissRequest = { showAddDialog = false },
                 containerColor = JarvisSurface,
-                shape = RoundedCornerShape(JarvisRadii.lg),
                 title = {
                     Text(
-                        text = "Nueva nota",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = JarvisTextPrimary
+                        text = "NUEVA NOTA",
+                        color = JarvisTextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = keyInput,
                             onValueChange = { keyInput = it },
-                            label = { Text("Título (ej. Mi trabajo)") },
+                            label = { Text("Tema o título (ej. Mi trabajo, Cumpleaños)", fontSize = 11.sp) },
                             singleLine = true,
-                            shape = fieldShape,
-                            colors = jarvisOutlinedFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisPrimary,
+                                unfocusedBorderColor = JarvisBorder,
+                                focusedLabelColor = JarvisPrimary,
+                                unfocusedLabelColor = JarvisTextSecondary,
+                                focusedTextColor = JarvisTextPrimary,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
                         )
                         OutlinedTextField(
                             value = valueInput,
                             onValueChange = { valueInput = it },
-                            label = { Text("Detalle") },
-                            maxLines = 4,
-                            shape = fieldShape,
-                            colors = jarvisOutlinedFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
+                            label = { Text("Detalle que deseas guardar", fontSize = 11.sp) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisPrimary,
+                                unfocusedBorderColor = JarvisBorder,
+                                focusedLabelColor = JarvisPrimary,
+                                unfocusedLabelColor = JarvisTextSecondary,
+                                focusedTextColor = JarvisTextPrimary,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
                         )
                         OutlinedTextField(
                             value = categoryInput,
                             onValueChange = { categoryInput = it },
-                            label = { Text("Categoría") },
-                            placeholder = { Text("Personal, Trabajo, Preferencias") },
+                            label = { Text("Categoría (Personal, Trabajo, Preferencias)", fontSize = 11.sp) },
                             singleLine = true,
-                            shape = fieldShape,
-                            colors = jarvisOutlinedFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = JarvisPrimary,
+                                unfocusedBorderColor = JarvisBorder,
+                                focusedLabelColor = JarvisPrimary,
+                                unfocusedLabelColor = JarvisTextSecondary,
+                                focusedTextColor = JarvisTextPrimary,
+                                unfocusedTextColor = JarvisTextPrimary
+                            )
                         )
                     }
                 },
                 confirmButton = {
-                    TextButton(
+                    Button(
                         onClick = {
                             if (keyInput.isNotBlank() && valueInput.isNotBlank()) {
-                                viewModel.saveMemory(keyInput.trim(), valueInput.trim(), categoryInput.trim().ifBlank { "Personal" })
+                                viewModel.saveMemory(keyInput, valueInput, categoryInput)
                                 showAddDialog = false
                             }
                         },
-                        enabled = keyInput.isNotBlank() && valueInput.isNotBlank(),
-                        colors = ButtonDefaults.textButtonColors(contentColor = JarvisPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = JarvisPrimary)
                     ) {
-                        Text("Guardar", fontWeight = FontWeight.SemiBold)
+                        Text("GUARDAR", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = JarvisBackground)
                     }
                 },
                 dismissButton = {
-                    TextButton(
-                        onClick = { showAddDialog = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = JarvisTextSecondary)
-                    ) {
-                        Text("Cancelar")
+                    TextButton(onClick = { showAddDialog = false }) {
+                        Text("CANCELAR", fontFamily = FontFamily.Monospace, color = JarvisTextSecondary)
                     }
                 }
             )
@@ -227,56 +213,63 @@ fun MemoryScreen(
 @Composable
 fun MemoryItemCard(
     memory: MemoryItem,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    onDelete: () -> Unit
 ) {
-    JarvisCard(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(
-            start = JarvisSpacing.lg,
-            end = JarvisSpacing.xs,
-            top = JarvisSpacing.sm,
-            bottom = JarvisSpacing.md
-        )
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, JarvisBorder, RoundedCornerShape(10.dp)),
+        colors = CardDefaults.cardColors(containerColor = JarvisSurface),
+        shape = RoundedCornerShape(10.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = memory.key,
-                        style = MaterialTheme.typography.titleSmall,
+                        text = memory.key.uppercase(),
                         color = JarvisPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
                     )
-                    JarvisStatusPill(
-                        text = memory.category,
-                        color = JarvisPrimary
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        color = JarvisSurfaceVariant,
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = memory.category,
+                            color = JarvisPrimary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                     Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Eliminar nota",
-                        tint = JarvisAccentRed.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Borrar Recuerdo",
+                        tint = Color(0xFFFF8A80),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = memory.value,
-                style = MaterialTheme.typography.bodyMedium,
                 color = JarvisTextPrimary,
-                modifier = Modifier.padding(end = JarvisSpacing.md)
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace
             )
         }
     }

@@ -1,6 +1,5 @@
 package com.example.jarvisai.presentation.settings.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,31 +14,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.Agent
-import com.example.jarvisai.presentation.components.JarvisStatusPill
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
 import com.example.jarvisai.ui.theme.JarvisBorder
 import com.example.jarvisai.ui.theme.JarvisPrimary
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
+import com.example.jarvisai.ui.theme.JarvisPrimaryLight
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
 import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
-import com.example.jarvisai.ui.theme.JarvisTextTertiary
 
 @Composable
 fun AgentSelectorSection(
@@ -49,7 +44,7 @@ fun AgentSelectorSection(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Agent.DEFAULT_AGENTS.forEach { agent ->
             val isSelected = selectedAgentId == agent.id
@@ -69,24 +64,38 @@ private fun AgentCard(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    val borderColor = if (isSelected) JarvisPrimary else JarvisBorder
+    val bgBrush = if (isSelected) {
+        Brush.horizontalGradient(
+            listOf(
+                JarvisPrimary.copy(alpha = 0.15f),
+                JarvisSurfaceElevated
+            )
+        )
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                JarvisSurfaceElevated,
+                JarvisSurfaceElevated
+            )
+        )
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("agent_card_${agent.id}"),
-        onClick = onSelect,
-        shape = RoundedCornerShape(JarvisRadii.md),
-        color = if (isSelected) JarvisPrimary.copy(alpha = 0.08f) else JarvisSurfaceElevated,
-        border = BorderStroke(
-            if (isSelected) JarvisSizes.borderActive else JarvisSizes.border,
-            if (isSelected) JarvisPrimary else JarvisBorder
-        )
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgBrush)
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable { onSelect() }
+            .padding(14.dp)
+            .testTag("agent_card_${agent.id}")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(JarvisSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
-        ) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -96,63 +105,82 @@ private fun AgentCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
+                    // Emoji avatar pill
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(JarvisRadii.sm))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (isSelected) JarvisPrimary.copy(alpha = 0.16f) else JarvisSurfaceVariant
+                                if (isSelected) JarvisPrimary.copy(alpha = 0.2f) else JarvisSurfaceVariant
                             )
                             .border(
-                                JarvisSizes.borderThin,
-                                if (isSelected) JarvisPrimary.copy(alpha = 0.5f) else JarvisBorder,
-                                RoundedCornerShape(JarvisRadii.sm)
+                                1.dp,
+                                if (isSelected) JarvisPrimary else JarvisBorder,
+                                RoundedCornerShape(12.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = agent.icon, fontSize = 20.sp)
+                        Text(
+                            text = agent.icon,
+                            fontSize = 22.sp
+                        )
                     }
 
-                    Spacer(modifier = Modifier.width(JarvisSpacing.md))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
                             text = agent.name,
-                            style = MaterialTheme.typography.titleSmall,
                             color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = agent.roleDescription,
-                            style = MaterialTheme.typography.bodySmall,
                             color = JarvisTextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp
                         )
                     }
                 }
 
                 if (isSelected) {
-                    Spacer(modifier = Modifier.width(JarvisSpacing.sm))
-                    JarvisStatusPill(text = "Activo", color = JarvisAccentGreen)
+                    Surface(
+                        color = JarvisAccentGreen.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisAccentGreen)
+                    ) {
+                        Text(
+                            text = "ACTIVO",
+                            color = JarvisAccentGreen,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // System prompt snippet
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(JarvisRadii.xs))
-                    .background(JarvisSurfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = JarvisSpacing.sm, vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(JarvisSurfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = agent.systemPrompt,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JarvisTextTertiary,
+                    color = JarvisTextSecondary.copy(alpha = 0.85f),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    lineHeight = 13.sp
                 )
             }
         }

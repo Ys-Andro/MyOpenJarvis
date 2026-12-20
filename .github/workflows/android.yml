@@ -35,6 +35,16 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Setup google-services.json
+        run: |
+          set -e
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+            echo "Decoding google-services.json from secret"
+            echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > app/google-services.json
+          elif [ ! -f app/google-services.json ]; then
+            echo "Warning: app/google-services.json not found and secret not configured."
+          fi
+
       - name: Prepare stable development signing key
         run: |
           set -e
@@ -139,6 +149,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+
+      - name: Setup google-services.json
+        run: |
+          set -e
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+            echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > app/google-services.json
+          fi
 
       - name: Prepare release keystore from secrets
         run: |

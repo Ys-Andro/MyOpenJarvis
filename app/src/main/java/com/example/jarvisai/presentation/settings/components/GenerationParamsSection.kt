@@ -1,49 +1,49 @@
 package com.example.jarvisai.presentation.settings.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import com.example.jarvisai.domain.model.GenerationSettings
-import com.example.jarvisai.presentation.components.JarvisOutlinedButton
-import com.example.jarvisai.presentation.components.JarvisSectionLabel
-import com.example.jarvisai.presentation.components.JarvisStatusPill
-import com.example.jarvisai.presentation.components.jarvisOutlinedFieldColors
-import com.example.jarvisai.presentation.components.jarvisSliderColors
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
 import com.example.jarvisai.ui.theme.JarvisBorder
-import com.example.jarvisai.ui.theme.JarvisMonoFont
 import com.example.jarvisai.ui.theme.JarvisPrimary
 import com.example.jarvisai.ui.theme.JarvisPrimaryLight
-import com.example.jarvisai.ui.theme.JarvisRadii
-import com.example.jarvisai.ui.theme.JarvisSizes
-import com.example.jarvisai.ui.theme.JarvisSpacing
 import com.example.jarvisai.ui.theme.JarvisSurfaceElevated
+import com.example.jarvisai.ui.theme.JarvisSurfaceVariant
 import com.example.jarvisai.ui.theme.JarvisTextPrimary
 import com.example.jarvisai.ui.theme.JarvisTextSecondary
-import com.example.jarvisai.ui.theme.JarvisTextTertiary
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class GenerationPreset(
@@ -57,21 +57,21 @@ data class GenerationPreset(
 val GENERATION_PRESETS = listOf(
     GenerationPreset(
         title = "Preciso",
-        description = "Directo y exacto",
+        description = "Respuestas directas y datos exactos.",
         temp = 0.2f,
         topP = 0.8f,
         topK = 20
     ),
     GenerationPreset(
         title = "Equilibrado",
-        description = "Uso diario",
+        description = "Balance ideal para el día a día.",
         temp = 0.7f,
         topP = 0.9f,
         topK = 40
     ),
     GenerationPreset(
         title = "Creativo",
-        description = "Más variedad",
+        description = "Mayor inventiva y redacción variada.",
         temp = 1.15f,
         topP = 0.95f,
         topK = 60
@@ -89,105 +89,116 @@ fun GenerationParamsSection(
     onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(JarvisSpacing.md)
-    ) {
-        JarvisSectionLabel(title = "Modos de respuesta")
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Presets Header
+        Text(
+            text = "MODOS DE RESPUESTA",
+            color = JarvisTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.8.sp
+        )
+        Spacer(modifier = Modifier.height(8.dp))
 
+        // Preset cards
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(JarvisSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             GENERATION_PRESETS.forEach { preset ->
-                val isSelected = abs(settings.temperature - preset.temp) < 0.05f
-                Surface(
+                val isSelected = (settings.temperature - preset.temp).let { kotlin.math.abs(it) < 0.05f }
+                PresetChip(
+                    preset = preset,
+                    isSelected = isSelected,
                     onClick = {
                         onUpdateTemperature(preset.temp)
                         onUpdateTopP(preset.topP)
                         onUpdateTopK(preset.topK)
                     },
-                    shape = RoundedCornerShape(JarvisRadii.sm),
-                    color = if (isSelected) JarvisPrimary.copy(alpha = 0.14f) else JarvisSurfaceElevated,
-                    border = BorderStroke(
-                        if (isSelected) JarvisSizes.borderActive else JarvisSizes.border,
-                        if (isSelected) JarvisPrimary else JarvisBorder
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = JarvisSizes.minTouchTarget)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = JarvisSpacing.sm, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = preset.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = preset.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = JarvisTextTertiary,
-                            fontSize = 10.5.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Sliders
         SliderParameterCard(
-            title = "Creatividad (Temperatura)",
+            title = "Nivel de Creatividad",
             valueText = String.format("%.2f", settings.temperature),
             value = settings.temperature,
             valueRange = 0.0f..1.5f,
             steps = 14,
-            hint = "Valores bajos dan respuestas más precisas; altos aportan mayor variedad.",
+            hint = "Valores bajos dan respuestas directas y precisas. Valores altos aportan más variedad e inventiva.",
             onValueChange = onUpdateTemperature
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+
         SliderParameterCard(
-            title = "Vocabulario (Top-P)",
+            title = "Variedad de Vocabulario (Top-P)",
             valueText = String.format("%.2f", settings.topP),
             value = settings.topP,
             valueRange = 0.1f..1.0f,
             steps = 8,
-            hint = "Controla la amplitud de palabras consideradas al responder.",
+            hint = "Controla la amplitud del vocabulario considerado al responder.",
             onValueChange = onUpdateTopP
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+
         SliderParameterCard(
-            title = "Enfoque (Top-K)",
+            title = "Enfoque de Palabras (Top-K)",
             valueText = "${settings.topK}",
             value = settings.topK.toFloat(),
             valueRange = 1f..100f,
             steps = 98,
-            hint = "Limita la selección a las opciones más probables en cada frase.",
+            hint = "Limita la selección a las alternativas más probables en cada frase.",
             onValueChange = { onUpdateTopK(it.roundToInt()) }
         )
 
-        Spacer(modifier = Modifier.height(JarvisSpacing.xxs))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Custom System Instructions (Module B)
+        // System Prompt Editor (Module B - Behavior & Custom Instructions)
         val isCustomPrompt = settings.hasCustomSystemPrompt
-        JarvisSectionLabel(
-            title = "Instrucciones personalizadas",
-            trailing = {
-                JarvisStatusPill(
-                    text = if (isCustomPrompt) "Personalizada" else "Predeterminada",
-                    color = if (isCustomPrompt) JarvisAccentGreen else JarvisTextTertiary
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "INSTRUCCIONES PERSONALIZADAS",
+                color = JarvisTextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+
+            Surface(
+                color = if (isCustomPrompt) JarvisAccentGreen.copy(alpha = 0.16f) else JarvisSurfaceVariant,
+                shape = RoundedCornerShape(4.dp)
+            ) {
+                Text(
+                    text = if (isCustomPrompt) "PERSONALIZADA" else "PREDETERMINADA",
+                    color = if (isCustomPrompt) JarvisAccentGreen else JarvisTextSecondary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Se integra en el módulo de comportamiento junto a la identidad del agente, tu perfil y la memoria relevante, sin sobrescribirse.",
+            color = JarvisTextSecondary,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
         )
 
-        Text(
-            text = "Se integra junto a la identidad del agente, tu perfil y la memoria relevante sin sobrescribirse.",
-            style = MaterialTheme.typography.bodySmall,
-            color = JarvisTextSecondary
-        )
+        Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
             value = settings.systemPrompt,
@@ -197,25 +208,34 @@ fun GenerationParamsSection(
             placeholder = {
                 Text(
                     text = GenerationSettings.DEFAULT_SYSTEM_PROMPT,
-                    style = MaterialTheme.typography.bodySmall
+                    color = JarvisTextSecondary.copy(alpha = 0.6f),
+                    fontSize = 12.sp
                 )
             },
             supportingText = {
                 Text(
                     text = "${settings.systemPrompt.length} caracteres",
-                    fontFamily = JarvisMonoFont,
+                    color = JarvisTextSecondary,
                     fontSize = 10.sp,
-                    color = JarvisTextTertiary
+                    fontFamily = FontFamily.Monospace
                 )
             },
-            colors = jarvisOutlinedFieldColors(),
-            shape = RoundedCornerShape(JarvisRadii.sm),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = JarvisPrimary,
+                unfocusedBorderColor = JarvisBorder,
+                focusedTextColor = JarvisTextPrimary,
+                unfocusedTextColor = JarvisTextPrimary,
+                focusedContainerColor = JarvisSurfaceVariant,
+                unfocusedContainerColor = JarvisSurfaceVariant
+            ),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("system_prompt_input")
         )
 
         if (isCustomPrompt) {
+            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -226,22 +246,86 @@ fun GenerationParamsSection(
                 ) {
                     Text(
                         text = "Restablecer instrucción",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = JarvisPrimaryLight
+                        color = JarvisPrimaryLight,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
             }
         }
 
-        JarvisOutlinedButton(
-            text = "Restablecer parámetros",
-            icon = Icons.Default.RestartAlt,
-            accentColor = JarvisTextPrimary,
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Reset sampling parameters only (preserves custom instructions & voice)
+        OutlinedButton(
             onClick = onResetDefaults,
+            shape = RoundedCornerShape(8.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, JarvisBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("reset_generation_params_button")
-        )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.RestartAlt,
+                    contentDescription = null,
+                    tint = JarvisPrimaryLight,
+                    modifier = Modifier.padding(2.dp)
+                )
+                Text(
+                    text = "RESTABLECER PARÁMETROS",
+                    color = JarvisPrimaryLight,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetChip(
+    preset: GenerationPreset,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) JarvisPrimary.copy(alpha = 0.15f) else JarvisSurfaceElevated)
+            .border(
+                width = 1.dp,
+                color = if (isSelected) JarvisPrimary else JarvisBorder,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = preset.title,
+                color = if (isSelected) JarvisPrimary else JarvisTextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "T:${preset.temp} | P:${preset.topP}",
+                color = JarvisTextSecondary,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
     }
 }
 
@@ -253,15 +337,18 @@ private fun SliderParameterCard(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
     hint: String,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(JarvisRadii.sm),
-        color = JarvisSurfaceElevated,
-        border = BorderStroke(JarvisSizes.border, JarvisBorder),
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(JarvisSurfaceElevated)
+            .border(1.dp, JarvisBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp)
     ) {
-        Column(modifier = Modifier.padding(JarvisSpacing.md)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -269,30 +356,47 @@ private fun SliderParameterCard(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
                     color = JarvisTextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = valueText,
-                    fontFamily = JarvisMonoFont,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = JarvisPrimary
+                    modifier = Modifier.weight(1f)
                 )
+
+                Surface(
+                    color = JarvisSurfaceVariant,
+                    shape = RoundedCornerShape(6.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, JarvisBorder)
+                ) {
+                    Text(
+                        text = valueText,
+                        color = JarvisPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(2.dp))
+
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = JarvisTextSecondary
+                color = JarvisTextSecondary,
+                fontSize = 10.sp,
+                lineHeight = 13.sp
             )
+
+            Spacer(modifier = Modifier.height(4.dp))
             Slider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 steps = steps,
-                colors = jarvisSliderColors()
+                colors = SliderDefaults.colors(
+                    thumbColor = JarvisPrimary,
+                    activeTrackColor = JarvisPrimary,
+                    inactiveTrackColor = JarvisSurfaceVariant
+                )
             )
         }
     }

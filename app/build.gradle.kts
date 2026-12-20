@@ -102,8 +102,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  // Unused: JarvisLiveVoiceService extends android.app.Service directly.
-  // implementation(libs.androidx.lifecycle.service)
+  implementation(libs.androidx.lifecycle.service)
   implementation(libs.androidx.navigation.compose)
 
   // Local Storage (DataStore & Room)
