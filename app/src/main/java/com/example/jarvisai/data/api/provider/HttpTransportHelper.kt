@@ -75,6 +75,7 @@ internal object HttpTransportHelper {
                 doOutput = body != null
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
                 if (body != null) {
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")

@@ -158,7 +158,7 @@ class GeminiProviderClient(
             } else null
         }
 
-        val inlineData = if (model.supportsVision && !imageBase64.isNullOrBlank()) {
+        val inlineData = if (model.supportsImages && !imageBase64.isNullOrBlank()) {
             GeminiInlineData(
                 mimeType = imageMimeType ?: "image/jpeg",
                 base64Data = imageBase64

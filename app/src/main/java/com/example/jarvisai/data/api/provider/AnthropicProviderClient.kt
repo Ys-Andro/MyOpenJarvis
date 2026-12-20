@@ -203,7 +203,7 @@ class AnthropicProviderClient(
                 })
             }
 
-            if (model.supportsVision && !imageBase64.isNullOrBlank()) {
+            if (model.supportsImages && !imageBase64.isNullOrBlank()) {
                 val contentArray = JSONArray().apply {
                     put(JSONObject().apply {
                         put("type", "image")

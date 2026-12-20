@@ -84,7 +84,10 @@ class GoogleCloudTtsRepository(
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {
                 val err = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $responseCode"
-                throw IllegalStateException("Google TTS HTTP error $responseCode: $err")
+                val safeErr = com.example.jarvisai.data.api.provider.ProviderErrorClassifier
+                    .sanitizeErrorMessage(err, apiKey)
+                    .ifBlank { "HTTP $responseCode" }
+                throw IllegalStateException("Google TTS HTTP error $responseCode: $safeErr")
             }
 
             val responseBody = connection.inputStream.bufferedReader().use { it.readText() }

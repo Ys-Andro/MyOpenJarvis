@@ -212,7 +212,7 @@ internal object OpenAiCompatibleSupport {
                 })
             }
 
-            if (allowMultimodalForModel && model.supportsVision && !imageBase64.isNullOrBlank()) {
+            if (allowMultimodalForModel && model.supportsImages && !imageBase64.isNullOrBlank()) {
                 val contentArray = JSONArray().apply {
                     put(JSONObject().apply {
                         put("type", "text")
