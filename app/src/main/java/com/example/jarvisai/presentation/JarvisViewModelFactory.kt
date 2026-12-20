@@ -31,7 +31,8 @@ class JarvisViewModelFactory(
                     visualContextProvider = appContainer.liveVisualContextProvider,
                     agentOrchestrator = appContainer.agentOrchestrator,
                     actionExecutor = appContainer.actionExecutor,
-                    sessionManager = appContainer.sessionManager
+                    sessionManager = appContainer.sessionManager,
+                    modelRouterOverride = appContainer.modelRouter
                 ) as T
             }
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> {
@@ -45,7 +46,8 @@ class JarvisViewModelFactory(
                     ttsRepository = appContainer.ttsRepository,
                     context = context,
                     backupManager = appContainer.backupManager,
-                    providerClientRegistry = appContainer.providerClientRegistry
+                    providerClientRegistry = appContainer.providerClientRegistry,
+                    modelRouter = appContainer.modelRouter
                 ) as T
             }
             modelClass.isAssignableFrom(MemoryViewModel::class.java) -> {

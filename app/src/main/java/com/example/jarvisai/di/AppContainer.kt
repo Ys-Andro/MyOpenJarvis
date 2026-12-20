@@ -99,6 +99,29 @@ class AppContainer(private val context: Context) {
         ConversationRepositoryImpl(conversationDao, messageDao)
     }
 
+    val modelRouter: com.example.jarvisai.data.ai.ModelRouter by lazy {
+        com.example.jarvisai.data.ai.ModelRouter(
+            settingsRepository = settingsRepository,
+            providerClientRegistry = providerClientRegistry,
+            debugGeminiApiKeyProvider = {
+                if (com.example.BuildConfig.DEBUG) {
+                    try {
+                        val k = com.example.BuildConfig.GEMINI_API_KEY
+                        if (k.isNotBlank() && k != "DEFAULT_API_KEY") k.trim() else ""
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+            }
+        ).also { router ->
+            providerClientRegistry.addConfigInvalidationListener { provider ->
+                router.onProviderConfigChanged(provider)
+            }
+        }
+    }
+
     val inferenceRepository: IInferenceRepository by lazy {
         GeminiInferenceRepository(
             context = context,
@@ -108,7 +131,8 @@ class AppContainer(private val context: Context) {
             memoryRepository = memoryRepository,
             documentRepository = documentRepository,
             conversationRepository = conversationRepository,
-            providerClientRegistry = providerClientRegistry
+            providerClientRegistry = providerClientRegistry,
+            modelRouterOverride = modelRouter
         )
     }
 

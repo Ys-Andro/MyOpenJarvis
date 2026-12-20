@@ -56,6 +56,22 @@ object SecureSecretStore {
         return !value.isNullOrBlank() && value.startsWith(PREFIX)
     }
 
+    /**
+     * Identifies a stored non-blank value that uses an older pre-encryption format
+     * (does not carry any `enc:` envelope). Never treat as valid plaintext without migration.
+     */
+    fun isLegacyUnencryptedFormat(value: String?): Boolean {
+        return !value.isNullOrBlank() && !value.trim().startsWith("enc:")
+    }
+
+    /**
+     * Identifies an unknown/future encrypted envelope version (e.g., `enc:v0:` or `enc:v2:`).
+     */
+    fun isUnsupportedEncryptedVersion(value: String?): Boolean {
+        val trimmed = value?.trim().orEmpty()
+        return trimmed.startsWith("enc:") && !trimmed.startsWith(PREFIX)
+    }
+
     fun encrypt(value: String): String {
         val normalized = value.trim()
         if (normalized.isEmpty()) return ""
@@ -73,6 +89,22 @@ object SecureSecretStore {
         }
     }
 
+    fun encryptOrNull(value: String): String? {
+        return try {
+            val encrypted = encrypt(value)
+            encrypted.ifBlank { null }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    sealed interface SecretDecryptResult {
+        data object Empty : SecretDecryptResult
+        data class Success(val plaintext: String) : SecretDecryptResult
+        data class CorruptedCiphertext(val reason: String) : SecretDecryptResult
+        data class UnsupportedFormat(val reason: String) : SecretDecryptResult
+    }
+
     private val _decryptionErrorOccurred = MutableStateFlow(false)
     val decryptionErrorOccurred: StateFlow<Boolean> = _decryptionErrorOccurred
 
@@ -85,26 +117,51 @@ object SecureSecretStore {
     }
 
     /**
-     * Decrypts an encrypted secret value.
-     * Unencrypted non-blank strings are treated as invalid/corrupted and never passed through in plaintext.
+     * Decrypts a stored credential and reports an explicit outcome without leaking secret contents.
+     * Unencrypted plaintext or unknown envelope versions are never returned as valid credentials.
      */
-    fun decrypt(value: String?): String? {
-        if (value.isNullOrBlank()) return value
+    fun decryptWithResult(value: String?): SecretDecryptResult {
+        if (value.isNullOrBlank()) return SecretDecryptResult.Empty
         if (!value.startsWith(PREFIX)) {
             _decryptionErrorOccurred.value = true
-            return null
+            return if (isUnsupportedEncryptedVersion(value)) {
+                SecretDecryptResult.UnsupportedFormat("Versión de cifrado no compatible.")
+            } else {
+                SecretDecryptResult.UnsupportedFormat("Formato antiguo o no cifrado no recuperable automáticamente.")
+            }
         }
         return try {
             val payload = Base64.decode(value.removePrefix(PREFIX), Base64.NO_WRAP)
-            require(payload.size > GCM_IV_LENGTH_BYTES)
+            if (payload.size <= GCM_IV_LENGTH_BYTES) {
+                _decryptionErrorOccurred.value = true
+                return SecretDecryptResult.CorruptedCiphertext("Carga cifrada incompleta.")
+            }
             val iv = payload.copyOfRange(0, GCM_IV_LENGTH_BYTES)
             val ciphertext = payload.copyOfRange(GCM_IV_LENGTH_BYTES, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, keyProvider(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            val plaintext = String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            if (plaintext.isBlank()) {
+                SecretDecryptResult.Empty
+            } else {
+                SecretDecryptResult.Success(plaintext)
+            }
         } catch (_: Throwable) {
             _decryptionErrorOccurred.value = true
-            null
+            SecretDecryptResult.CorruptedCiphertext("No se pudo descifrar con la clave del sistema.")
+        }
+    }
+
+    /**
+     * Decrypts an encrypted secret value.
+     * Unencrypted non-blank strings are treated as invalid/corrupted and never passed through in plaintext.
+     */
+    fun decrypt(value: String?): String? {
+        return when (val res = decryptWithResult(value)) {
+            is SecretDecryptResult.Empty -> value
+            is SecretDecryptResult.Success -> res.plaintext
+            is SecretDecryptResult.CorruptedCiphertext,
+            is SecretDecryptResult.UnsupportedFormat -> null
         }
     }
 }

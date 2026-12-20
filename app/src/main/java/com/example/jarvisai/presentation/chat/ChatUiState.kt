@@ -21,6 +21,9 @@ data class ChatUiState(
     val providerApiKeys: Map<String, String> = emptyMap(),
     val customOpenAiEndpoint: String? = null,
     val discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
+    val providerModelCaches: Map<ModelProvider, com.example.jarvisai.domain.model.ProviderModelCacheEntry> = emptyMap(),
+    val providerCacheStatuses: Map<ModelProvider, com.example.jarvisai.domain.model.ModelCacheStatus> = emptyMap(),
+    val decryptionErrorProviders: Map<String, String> = emptyMap(),
     val fallbackEnabled: Boolean = true,
     val fallbackProviderOrder: List<String> = ModelRegistry.DEFAULT_FALLBACK_PROVIDER_ORDER,
     val freeFirstEnabled: Boolean = true,
@@ -81,6 +84,9 @@ data class ChatUiState(
         }
 
     fun isProviderReady(provider: ModelProvider): Boolean {
+        if (decryptionErrorProviders.containsKey(provider.id.lowercase())) {
+            return false
+        }
         if (provider == ModelProvider.GEMINI) {
             val provKey = providerApiKeys["gemini"]
             val buildKey = if (com.example.BuildConfig.DEBUG) {

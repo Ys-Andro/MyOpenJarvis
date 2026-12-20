@@ -28,6 +28,7 @@ interface ISettingsRepository {
     fun getHotwordAutoLaunchApp(): Flow<Boolean>
     suspend fun setHotwordAutoLaunchApp(enable: Boolean)
     fun hasKeyDecryptionError(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+    fun getDecryptionErrorProviders(): Flow<Map<String, String>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     fun getFallbackEnabled(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
     suspend fun setFallbackEnabled(enabled: Boolean) {}
     fun getFallbackProviderOrder(): Flow<List<String>> = kotlinx.coroutines.flow.flowOf(
@@ -36,6 +37,32 @@ interface ISettingsRepository {
     suspend fun setFallbackProviderOrder(providerIds: List<String>) {}
     fun getDiscoveredModelsByProvider(): Flow<Map<String, List<String>>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     suspend fun updateDiscoveredModelsForProvider(providerId: String, models: List<String>) {}
+    fun getProviderModelCaches(): Flow<Map<String, com.example.jarvisai.domain.model.ProviderModelCacheEntry>> =
+        kotlinx.coroutines.flow.flowOf(emptyMap())
+    suspend fun updateProviderModelCache(
+        providerId: String,
+        models: List<String>,
+        configFingerprint: String?,
+        updatedAtMillis: Long = System.currentTimeMillis(),
+        ttlMillis: Long = com.example.jarvisai.domain.model.ProviderModelCacheEntry.DEFAULT_TTL_MS
+    ) {
+        updateDiscoveredModelsForProvider(providerId, models)
+    }
+    suspend fun invalidateProviderCache(providerId: String) {
+        updateDiscoveredModelsForProvider(providerId, emptyList())
+    }
+    fun getProviderPersistedStates(): Flow<Map<String, com.example.jarvisai.domain.model.ProviderPersistedState>> =
+        kotlinx.coroutines.flow.flowOf(emptyMap())
+    suspend fun updateProviderPersistedState(state: com.example.jarvisai.domain.model.ProviderPersistedState) {}
+    fun getProviderBaseUrls(): Flow<Map<String, String>> = kotlinx.coroutines.flow.flowOf(emptyMap())
+    suspend fun updateProviderBaseUrl(providerId: String, baseUrl: String) {
+        if (providerId.equals("custom", ignoreCase = true)) {
+            updateCustomOpenAiEndpoint(baseUrl)
+        }
+    }
+    fun getProviderConfigFingerprints(): Flow<Map<String, String>> = kotlinx.coroutines.flow.flowOf(emptyMap())
+    suspend fun migrateLegacyCredentialsIfNeeded(): com.example.jarvisai.domain.model.CredentialMigrationReport =
+        com.example.jarvisai.domain.model.CredentialMigrationReport()
     fun getFreeFirstEnabled(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
     suspend fun setFreeFirstEnabled(enabled: Boolean) {}
     fun getAutoSelectBestFreeModel(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)

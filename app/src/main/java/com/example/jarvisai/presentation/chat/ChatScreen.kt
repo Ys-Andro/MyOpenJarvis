@@ -288,6 +288,8 @@ fun ChatScreen(
                 ChatTopBar(
                     selectedModelId = uiState.selectedModelId,
                     discoveredModelsByProvider = uiState.discoveredModelsByProvider,
+                    providerCacheStatuses = uiState.providerCacheStatuses,
+                    decryptionErrorProviders = uiState.decryptionErrorProviders,
                     activeExecutionInfo = uiState.activeExecutionInfo,
                     lastExecutionInfo = uiState.lastExecutionInfo,
                     freeFirstEnabled = uiState.freeFirstEnabled,
@@ -628,6 +630,8 @@ fun ChatScreen(
 private fun ChatTopBar(
     selectedModelId: String,
     discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
+    providerCacheStatuses: Map<ModelProvider, com.example.jarvisai.domain.model.ModelCacheStatus> = emptyMap(),
+    decryptionErrorProviders: Map<String, String> = emptyMap(),
     activeExecutionInfo: ModelExecutionInfo? = null,
     lastExecutionInfo: ModelExecutionInfo? = null,
     freeFirstEnabled: Boolean = true,
@@ -809,6 +813,8 @@ private fun ChatTopBar(
                 isProviderReady = isProviderReady,
                 onConfigureKeysClick = onModelsClick,
                 discoveredModelsByProvider = discoveredModelsByProvider,
+                providerCacheStatuses = providerCacheStatuses,
+                decryptionErrorProviders = decryptionErrorProviders,
                 freeFirstEnabled = freeFirstEnabled,
                 autoSelectBestFreeModel = autoSelectBestFreeModel,
                 onToggleAutoSelectFree = onToggleAutoSelectFree

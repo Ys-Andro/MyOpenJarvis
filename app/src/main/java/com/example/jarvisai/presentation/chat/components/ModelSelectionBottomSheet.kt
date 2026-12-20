@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.ModelAvailabilityStatus
+import com.example.jarvisai.domain.model.ModelCacheStatus
 import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
@@ -101,6 +102,8 @@ fun ModelSelectionBottomSheet(
     isProviderReady: (ModelProvider) -> Boolean,
     onConfigureKeysClick: () -> Unit,
     discoveredModelsByProvider: Map<ModelProvider, List<String>> = emptyMap(),
+    providerCacheStatuses: Map<ModelProvider, ModelCacheStatus> = emptyMap(),
+    decryptionErrorProviders: Map<String, String> = emptyMap(),
     freeFirstEnabled: Boolean = true,
     autoSelectBestFreeModel: Boolean = true,
     onToggleAutoSelectFree: (Boolean) -> Unit = {},
@@ -246,6 +249,30 @@ fun ModelSelectionBottomSheet(
                         }
                     }
                 }
+
+                if (decryptionErrorProviders.isNotEmpty()) {
+                    val names = decryptionErrorProviders.keys.joinToString(", ") { id ->
+                        ModelProvider.entries.firstOrNull { it.id == id }?.displayName ?: id
+                    }
+                    Surface(
+                        onClick = {
+                            onDismiss()
+                            onConfigureKeysClick()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = JarvisAccentRed.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, JarvisAccentRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Credencial no recuperable en: $names · Pulsa para reingresar la clave.",
+                            color = JarvisAccentRed,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -265,7 +292,9 @@ fun ModelSelectionBottomSheet(
                         if (currentModel != null) {
                             ActiveModelSpotlightCard(
                                 model = currentModel,
-                                isReady = isProviderReady(currentModel.provider)
+                                isReady = isProviderReady(currentModel.provider),
+                                cacheStatus = providerCacheStatuses[currentModel.provider] ?: ModelCacheStatus.EMPTY,
+                                requiresReentry = currentModel.provider.id in decryptionErrorProviders
                             )
                         } else {
                             UnknownModelSpotlightCard(selectedModelId = selectedModelId)
@@ -284,11 +313,15 @@ fun ModelSelectionBottomSheet(
                     ) { model ->
                         val isSelected = model.id == selectedModelId
                         val isReady = isProviderReady(model.provider)
+                        val cacheStatus = providerCacheStatuses[model.provider] ?: ModelCacheStatus.EMPTY
+                        val requiresReentry = model.provider.id in decryptionErrorProviders
 
                         TacticalModelCard(
                             model = model,
                             isSelected = isSelected,
                             isReady = isReady,
+                            cacheStatus = cacheStatus,
+                            requiresReentry = requiresReentry,
                             onClick = {
                                 onModelSelected(model.id)
                                 onDismiss()
@@ -636,9 +669,22 @@ private fun ProviderChip(
 @Composable
 private fun ActiveModelSpotlightCard(
     model: CloudAiModel,
-    isReady: Boolean
+    isReady: Boolean,
+    cacheStatus: ModelCacheStatus = ModelCacheStatus.EMPTY,
+    requiresReentry: Boolean = false
 ) {
     val brandColor = getProviderColor(model.provider)
+    val statusBadgeText = when {
+        requiresReentry -> "REINGRESAR"
+        !isReady -> "CONFIGURAR"
+        cacheStatus == ModelCacheStatus.STALE -> "CACHÉ OBSOLETA"
+        else -> "OPERATIVO"
+    }
+    val statusBadgeColor = when {
+        requiresReentry || !isReady -> JarvisAccentRed
+        cacheStatus == ModelCacheStatus.STALE -> JarvisAccentGold
+        else -> JarvisAccentGreen
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -697,12 +743,12 @@ private fun ActiveModelSpotlightCard(
                                 fontFamily = FontFamily.Monospace
                             )
                             Surface(
-                                color = if (isReady) JarvisAccentGreen.copy(alpha = 0.2f) else JarvisAccentRed.copy(alpha = 0.2f),
+                                color = statusBadgeColor.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
-                                    text = if (isReady) "OPERATIVO" else "CONFIGURAR",
-                                    color = if (isReady) JarvisAccentGreen else JarvisAccentRed,
+                                    text = statusBadgeText,
+                                    color = statusBadgeColor,
                                     fontSize = 7.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
@@ -772,11 +818,25 @@ private fun TacticalModelCard(
     model: CloudAiModel,
     isSelected: Boolean,
     isReady: Boolean,
+    cacheStatus: ModelCacheStatus = ModelCacheStatus.EMPTY,
+    requiresReentry: Boolean = false,
     onClick: () -> Unit
 ) {
     val brandColor = getProviderColor(model.provider)
     val cardBg = if (isSelected) brandColor.copy(alpha = 0.08f) else JarvisSurface
     val borderColor = if (isSelected) JarvisAccentCyan else JarvisBorder.copy(alpha = 0.6f)
+    val readyBadgeText = when {
+        requiresReentry -> "REINGRESAR"
+        !isReady -> "SIN CLAVE"
+        cacheStatus == ModelCacheStatus.STALE -> "CACHÉ OBSOLETA"
+        else -> "LISTO"
+    }
+    val readyBadgeColor = when {
+        requiresReentry -> JarvisAccentRed
+        !isReady -> JarvisAccentOrange
+        cacheStatus == ModelCacheStatus.STALE -> JarvisAccentGold
+        else -> JarvisAccentGreen
+    }
 
     Surface(
         onClick = onClick,
@@ -866,18 +926,18 @@ private fun TacticalModelCard(
                         )
                     }
 
-                    // Ready / No Key Status Tag
+                    // Ready / Stale / Re-entry Status Tag
                     Surface(
-                        color = if (isReady) JarvisAccentGreen.copy(alpha = 0.15f) else JarvisAccentOrange.copy(alpha = 0.15f),
+                        color = readyBadgeColor.copy(alpha = 0.15f),
                         shape = RoundedCornerShape(4.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             0.5.dp,
-                            if (isReady) JarvisAccentGreen.copy(alpha = 0.5f) else JarvisAccentOrange.copy(alpha = 0.5f)
+                            readyBadgeColor.copy(alpha = 0.5f)
                         )
                     ) {
                         Text(
-                            text = if (isReady) "LISTO" else "SIN CLAVE",
-                            color = if (isReady) JarvisAccentGreen else JarvisAccentOrange,
+                            text = readyBadgeText,
+                            color = readyBadgeColor,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,

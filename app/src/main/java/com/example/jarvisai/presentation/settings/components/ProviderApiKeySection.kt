@@ -73,12 +73,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jarvisai.domain.model.CloudAiModel
 import com.example.jarvisai.domain.model.ModelAvailabilityStatus
+import com.example.jarvisai.domain.model.ModelCacheStatus
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
 import com.example.jarvisai.domain.model.ProviderConfigStage
 import com.example.jarvisai.domain.model.ProviderConnectionState
 import com.example.jarvisai.domain.model.ValidationStatus
 import com.example.jarvisai.presentation.models.ModelsUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.jarvisai.ui.theme.JarvisAccentCyan
 import com.example.jarvisai.ui.theme.JarvisAccentGold
 import com.example.jarvisai.ui.theme.JarvisAccentGreen
@@ -197,6 +201,7 @@ fun ProviderApiKeySection(
     onSelectModel: (String) -> Unit,
     onVerifyKey: (providerId: String, apiKey: String, customEndpoint: String?) -> Unit,
     onClearValidation: (providerId: String) -> Unit = {},
+    onRefreshModels: (providerId: String) -> Unit = {},
     onToggleFallback: (Boolean) -> Unit = {},
     onToggleFallbackProvider: (String, Boolean) -> Unit = { _, _ -> },
     onMoveFallbackProvider: (String, Int) -> Unit = { _, _ -> },
@@ -259,6 +264,7 @@ fun ProviderApiKeySection(
                 val dotColor = when (provState?.stage) {
                     ProviderConfigStage.CONNECTED -> JarvisAccentGreen
                     ProviderConfigStage.VALIDATING -> JarvisAccentCyan
+                    ProviderConfigStage.REQUIRES_REENTRY -> JarvisAccentRed
                     ProviderConfigStage.ERROR -> JarvisAccentRed
                     ProviderConfigStage.CONFIGURED_UNVERIFIED -> JarvisAccentGold
                     else -> JarvisBorder
@@ -365,25 +371,67 @@ fun ProviderApiKeySection(
                     lineHeight = 15.sp
                 )
 
-                if (selectedProviderId != "custom" && currentSavedKey.isNotBlank()) {
+                if (connectionState != null) {
+                    val lastValidatedText = connectionState.lastValidatedAtMillis?.takeIf { it > 0L }?.let { millis ->
+                        runCatching {
+                            SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(millis))
+                        }.getOrNull()
+                    }
+                    val cacheLabel = connectionState.cacheStatus.displayLabel
+                    val cacheColor = when (connectionState.cacheStatus) {
+                        ModelCacheStatus.FRESH -> JarvisAccentCyan
+                        ModelCacheStatus.STALE -> JarvisAccentGold
+                        ModelCacheStatus.INVALIDATED -> JarvisAccentOrange
+                        ModelCacheStatus.EMPTY -> JarvisTextSecondary
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (connectionState?.isConnected == true) {
-                            "Estado: Configurada y conectada en tiempo real"
-                        } else {
-                            "Estado: Clave cifrada guardada localmente"
-                        },
-                        color = if (connectionState?.isConnected == true) JarvisAccentGreen else JarvisAccentGold,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StatusSummaryPill(
+                            text = "DISP: ${connectionState.availabilityState.displayLabel.uppercase()}",
+                            color = when {
+                                connectionState.requiresKeyReentry -> JarvisAccentRed
+                                connectionState.isConnected -> JarvisAccentGreen
+                                connectionState.isConfigured -> JarvisAccentGold
+                                else -> JarvisTextSecondary
+                            }
+                        )
+                        StatusSummaryPill(
+                            text = "CACHÉ: ${cacheLabel.uppercase()}",
+                            color = cacheColor
+                        )
+                        if (lastValidatedText != null) {
+                            StatusSummaryPill(
+                                text = "VALIDADO: $lastValidatedText",
+                                color = JarvisTextSecondary
+                            )
+                        }
+                    }
+                    if (!connectionState.selectedModelId.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Último modelo en proveedor: ${connectionState.selectedModelId}",
+                            color = JarvisTextSecondary,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (uiState.keyDecryptionError) {
+        val providerDecryptError = uiState.decryptionErrorProviders[currentProvider.id]
+            ?: connectionState?.decryptionErrorMessage
+        if (uiState.keyDecryptionError || providerDecryptError != null) {
+            val alertText = providerDecryptError ?: if (uiState.decryptionErrorProviders.isNotEmpty()) {
+                uiState.decryptionErrorProviders.values.joinToString("\n")
+            } else {
+                "Tu clave no se pudo recuperar, ingrésala de nuevo"
+            }
             Surface(
                 color = JarvisAccentRed.copy(alpha = 0.15f),
                 shape = RoundedCornerShape(10.dp),
@@ -405,9 +453,9 @@ fun ProviderApiKeySection(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Tu clave no se pudo recuperar, ingrésala de nuevo",
+                        text = alertText,
                         color = JarvisAccentRed,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace
                     )
@@ -777,6 +825,37 @@ fun ProviderApiKeySection(
             }
         }
 
+        val isRefreshingModels = currentProvider.id in uiState.refreshingModelProviderIds
+        if (connectionState?.isConfigured == true && !connectionState.requiresKeyReentry) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { onRefreshModels(currentProvider.id) },
+                enabled = !isRefreshingModels && !isValidating,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, JarvisAccentCyan.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = JarvisAccentCyan),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("refresh_models_button_${currentProvider.id}")
+            ) {
+                if (isRefreshingModels) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = JarvisAccentCyan
+                    )
+                } else {
+                    Text(
+                        text = "ACTUALIZAR CATÁLOGO DE ${currentProvider.tabLabel.uppercase()}",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(18.dp))
 
         // Controlled Fallback Section
@@ -825,14 +904,18 @@ fun ProviderApiKeySection(
             ModelRegistry.ALL_MODELS.forEach { model ->
                 val isSelected = uiState.selectedGeminiModel == model.id
                 val provConn = uiState.providerConnectionStates[model.provider.id]
-                val isVerifiedOnAccount = uiState.providerAvailableModels[model.provider.id]
-                    ?.any { it.equals(model.id, ignoreCase = true) } == true
+                val cacheStatus = provConn?.cacheStatus ?: ModelCacheStatus.EMPTY
+                val isVerifiedOnAccount = cacheStatus == ModelCacheStatus.FRESH &&
+                    provConn?.availableModels?.any { it.equals(model.id, ignoreCase = true) } == true
+                val isCachedStale = cacheStatus == ModelCacheStatus.STALE &&
+                    provConn?.cachedModels?.any { it.equals(model.id, ignoreCase = true) } == true
                 ModelOptionCard(
                     model = model,
                     isSelected = isSelected,
                     isConnected = provConn?.isConnected == true,
                     isConfigured = provConn?.isConfigured == true,
                     isVerifiedOnAccount = isVerifiedOnAccount,
+                    isCachedStale = isCachedStale,
                     onSelect = { onSelectModel(model.id) }
                 )
             }
@@ -1022,6 +1105,9 @@ internal fun resolveBadgeAppearance(
     if (connectionState?.isValidating == true) {
         return "VERIFICANDO..." to JarvisAccentCyan
     }
+    if (connectionState?.requiresKeyReentry == true) {
+        return "REINGRESAR" to JarvisAccentRed
+    }
     val validation = connectionState?.lastValidation
     if (validation != null) {
         return if (validation.isValid) {
@@ -1057,6 +1143,7 @@ private fun ModelOptionCard(
     isConnected: Boolean,
     isConfigured: Boolean,
     isVerifiedOnAccount: Boolean = false,
+    isCachedStale: Boolean = false,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1121,6 +1208,8 @@ private fun ModelOptionCard(
                     StatusSummaryPill(text = availLabel, color = availColor)
                     if (isVerifiedOnAccount) {
                         StatusSummaryPill(text = "VERIFICADO", color = JarvisAccentCyan)
+                    } else if (isCachedStale) {
+                        StatusSummaryPill(text = "CACHÉ OBSOLETA", color = JarvisAccentGold)
                     } else if (isConnected) {
                         StatusSummaryPill(text = "CONECTADO", color = JarvisAccentGreen)
                     } else if (isConfigured) {

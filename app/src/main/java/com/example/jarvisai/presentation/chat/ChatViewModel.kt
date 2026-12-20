@@ -52,7 +52,8 @@ class ChatViewModel(
     val visualContextProvider: com.example.jarvisai.domain.visual.ILiveVisualContextProvider,
     private val agentOrchestrator: AgentOrchestrator,
     private val actionExecutor: ActionExecutor? = null,
-    private val sessionManager: com.example.jarvisai.data.session.SessionManager = com.example.jarvisai.data.session.SessionManager.getInstance()
+    private val sessionManager: com.example.jarvisai.data.session.SessionManager = com.example.jarvisai.data.session.SessionManager.getInstance(),
+    private val modelRouterOverride: ModelRouter? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -62,7 +63,7 @@ class ChatViewModel(
     private var generationJob: Job? = null
     private var messagesObservationJob: Job? = null
     private val previewRouter by lazy {
-        ModelRouter(
+        modelRouterOverride ?: ModelRouter(
             settingsRepository = settingsRepository,
             debugGeminiApiKeyProvider = {
                 if (BuildConfig.DEBUG) {
@@ -351,6 +352,52 @@ class ChatViewModel(
             }
         }
         viewModelScope.launch {
+            settingsRepository.getDecryptionErrorProviders().collect { errors ->
+                _uiState.update { it.copy(decryptionErrorProviders = errors) }
+                refreshFreeAlternatives()
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                settingsRepository.getProviderModelCaches(),
+                settingsRepository.getAllProviderApiKeys(),
+                settingsRepository.getApiKey(),
+                settingsRepository.getCustomOpenAiEndpoint(),
+                settingsRepository.getProviderBaseUrls()
+            ) { rawCaches, providerKeys, generalApiKey, customEndpoint, baseUrls ->
+                val now = System.currentTimeMillis()
+                val typedCaches = mutableMapOf<ModelProvider, com.example.jarvisai.domain.model.ProviderModelCacheEntry>()
+                val typedStatuses = mutableMapOf<ModelProvider, com.example.jarvisai.domain.model.ModelCacheStatus>()
+                for (provider in ModelProvider.entries) {
+                    val entry = rawCaches[provider.id] ?: continue
+                    val key = if (provider == ModelProvider.GEMINI) {
+                        providerKeys[provider.id]?.ifBlank { null } ?: generalApiKey?.takeIf { it != "DEFAULT_API_KEY" }.orEmpty()
+                    } else {
+                        providerKeys[provider.id].orEmpty()
+                    }
+                    val url = if (provider == ModelProvider.CUSTOM_OPENAI) {
+                        baseUrls[provider.id] ?: customEndpoint
+                    } else {
+                        baseUrls[provider.id]
+                    }
+                    val configured = if (provider == ModelProvider.CUSTOM_OPENAI) !url.isNullOrBlank() else key.isNotBlank()
+                    val fp = if (configured) {
+                        com.example.jarvisai.domain.model.ProviderConnectionState.fingerprintFor(provider.id, key, url)
+                    } else null
+                    typedCaches[provider] = entry
+                    typedStatuses[provider] = entry.cacheStatus(fp, now)
+                }
+                typedCaches.toMap() to typedStatuses.toMap()
+            }.collect { (typedCaches, typedStatuses) ->
+                _uiState.update {
+                    it.copy(
+                        providerModelCaches = typedCaches,
+                        providerCacheStatuses = typedStatuses
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
             combine(
                 settingsRepository.getSelectedGeminiModel(),
                 settingsRepository.getAllProviderApiKeys(),
@@ -367,7 +414,10 @@ class ChatViewModel(
                     }
                 }
                 val modelDef = CloudAiModel.findByIdOrNull(selectedModelId, discoveredTyped)
-                val isReady = modelDef != null && isProviderConfigured(modelDef.provider, providerKeys, generalApiKey, customEndpoint)
+                val decryptErrors = _uiState.value.decryptionErrorProviders
+                val isReady = modelDef != null &&
+                    !decryptErrors.containsKey(modelDef.provider.id) &&
+                    isProviderConfigured(modelDef.provider, providerKeys, generalApiKey, customEndpoint)
                 ModelObservationSnapshot(selectedModelId, providerKeys, customEndpoint, discoveredTyped, isReady)
             }.collect { snap ->
                 _uiState.update {

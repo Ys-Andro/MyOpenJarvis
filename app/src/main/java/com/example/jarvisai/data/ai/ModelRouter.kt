@@ -10,6 +10,8 @@ import com.example.jarvisai.domain.model.ModelAvailabilityStatus
 import com.example.jarvisai.domain.model.ModelCostTier
 import com.example.jarvisai.domain.model.ModelProvider
 import com.example.jarvisai.domain.model.ModelRegistry
+import com.example.jarvisai.domain.model.ProviderConnectionState
+import com.example.jarvisai.domain.model.ProviderModelCacheEntry
 import com.example.jarvisai.domain.model.RoutingCandidate
 import com.example.jarvisai.domain.model.RoutingFailureReason
 import com.example.jarvisai.domain.model.RoutingPlan
@@ -132,6 +134,95 @@ class ModelRouter(
     private val providerHealthMap = ConcurrentHashMap<ModelProvider, ProviderHealth>()
     private val unavailableModelsUntilMs = ConcurrentHashMap<String, Long>()
     private val requestTimestampsByProvider = ConcurrentHashMap<ModelProvider, ConcurrentLinkedQueue<Long>>()
+    private val lastObservedFingerprintByProvider = ConcurrentHashMap<ModelProvider, String>()
+
+    /**
+     * Clears stale health, cooldowns, quota counters, and per-model temporary blocks for [provider]
+     * whenever its API key, base URL, or account configuration changes.
+     */
+    fun onProviderConfigChanged(provider: ModelProvider) {
+        providerHealthMap.remove(provider)
+        requestTimestampsByProvider.remove(provider)
+        lastObservedFingerprintByProvider.remove(provider)
+        val staticIdsForProvider = ModelRegistry.ALL_MODELS
+            .filter { it.provider == provider }
+            .map { it.id }
+            .toSet()
+        unavailableModelsUntilMs.keys.removeAll { modelId ->
+            modelId in staticIdsForProvider ||
+                (provider == ModelProvider.CUSTOM_OPENAI && modelId.startsWith("custom/"))
+        }
+    }
+
+    private fun syncObservedFingerprints(
+        configuredKeys: Map<String, String>,
+        generalGeminiKey: String?,
+        customEndpoint: String?,
+        baseUrls: Map<String, String>
+    ): Map<ModelProvider, String> {
+        return buildMap {
+            for (provider in ModelProvider.entries) {
+                val effectiveKey = when (provider) {
+                    ModelProvider.GEMINI -> configuredKeys[provider.id]?.trim()
+                        ?.ifBlank { null }
+                        ?: generalGeminiKey?.trim()?.takeIf { it != "DEFAULT_API_KEY" }
+                        ?: ""
+                    else -> configuredKeys[provider.id]?.trim().orEmpty()
+                }
+                val effectiveUrl = if (provider == ModelProvider.CUSTOM_OPENAI) {
+                    (baseUrls[provider.id] ?: customEndpoint)?.trim()?.trimEnd('/')?.ifBlank { null }
+                } else {
+                    baseUrls[provider.id]?.trim()?.trimEnd('/')?.ifBlank { null }
+                }
+                val fp = if (
+                    (provider == ModelProvider.CUSTOM_OPENAI && effectiveUrl != null) ||
+                    (provider != ModelProvider.CUSTOM_OPENAI && effectiveKey.isNotBlank())
+                ) {
+                    ProviderConnectionState.fingerprintFor(provider.id, effectiveKey, effectiveUrl)
+                } else {
+                    null
+                }
+                val prev = lastObservedFingerprintByProvider[provider]
+                if (prev != null && prev != fp) {
+                    onProviderConfigChanged(provider)
+                }
+                if (fp != null) {
+                    lastObservedFingerprintByProvider[provider] = fp
+                    put(provider, fp)
+                } else {
+                    lastObservedFingerprintByProvider.remove(provider)
+                }
+            }
+        }
+    }
+
+    private fun filterVerifiedDiscovered(
+        rawDiscovered: Map<String, List<String>>,
+        caches: Map<String, ProviderModelCacheEntry>,
+        activeFingerprints: Map<ModelProvider, String>,
+        nowMillis: Long
+    ): Map<ModelProvider, List<String>> {
+        if (caches.isEmpty()) {
+            return parseDiscovered(rawDiscovered)
+        }
+        return buildMap {
+            for (provider in ModelProvider.entries) {
+                val cache = caches[provider.id]
+                if (cache != null) {
+                    val activeFp = activeFingerprints[provider]
+                    // Never trust invalidated or mismatched caches; never reject static models on expired TTL
+                    if (cache.matchesConfig(activeFp) && !cache.isExpired(nowMillis) && cache.models.isNotEmpty()) {
+                        put(provider, cache.models)
+                    }
+                } else {
+                    val legacy = rawDiscovered[provider.id].orEmpty()
+                    if (legacy.isNotEmpty()) {
+                        put(provider, legacy)
+                    }
+                }
+            }
+        }
+    }
 
     fun recordProviderRateLimit(provider: ModelProvider, reason: String? = null) {
         val now = clockMillis()
@@ -249,9 +340,16 @@ class ModelRouter(
         val configuredKeys = settingsRepository.getAllProviderApiKeys().first()
         val generalGeminiKey = settingsRepository.getApiKey().first()
         val customEndpoint = settingsRepository.getCustomOpenAiEndpoint().first()
+        val baseUrls = settingsRepository.getProviderBaseUrls().first()
+        val decryptionErrors = settingsRepository.getDecryptionErrorProviders().first()
         val fallbackEnabled = settingsRepository.getFallbackEnabled().first()
         val fallbackOrder = settingsRepository.getFallbackProviderOrder().first()
         val rawDiscovered = settingsRepository.getDiscoveredModelsByProvider().first()
+        val modelCaches = settingsRepository.getProviderModelCaches().first()
+
+        val activeFingerprints = syncObservedFingerprints(configuredKeys, generalGeminiKey, customEndpoint, baseUrls)
+        val sanitisedKeys = configuredKeys.filterKeys { it !in decryptionErrors }
+        val sanitizedGeminiKey = if ("gemini" in decryptionErrors) null else generalGeminiKey
 
         val freeFirstEnabled = request.freeFirstEnabled ?: settingsRepository.getFreeFirstEnabled().first()
         val autoSelectBestFree = (request.autoSelectBestFreeModel
@@ -265,7 +363,7 @@ class ModelRouter(
             hasAttachedDocument = request.hasAttachedDocument
         )
 
-        val discoveredByProvider = parseDiscovered(rawDiscovered)
+        val discoveredByProvider = filterVerifiedDiscovered(rawDiscovered, modelCaches, activeFingerprints, clockMillis())
 
         // ============================================================
         // BRANCH A: Automatic capability-first FREE-FIRST orchestration
@@ -274,8 +372,8 @@ class ModelRouter(
             return planAutoFreeFirst(
                 request = request,
                 effectiveProfile = effectiveProfile,
-                configuredKeys = configuredKeys,
-                generalGeminiKey = generalGeminiKey,
+                configuredKeys = sanitisedKeys,
+                generalGeminiKey = sanitizedGeminiKey,
                 customEndpoint = customEndpoint,
                 fallbackEnabled = fallbackEnabled,
                 discoveredByProvider = discoveredByProvider
@@ -319,7 +417,7 @@ class ModelRouter(
             warnings += "El modelo ${primaryModel.name} está marcado como obsoleto.$replacementHint"
         }
 
-        val primaryHasCredentials = hasCredentialsFor(primaryProvider, configuredKeys, generalGeminiKey, customEndpoint)
+        val primaryHasCredentials = hasCredentialsFor(primaryProvider, sanitisedKeys, sanitizedGeminiKey, customEndpoint)
         val primarySupportsModalities = supportsRequestModalities(primaryModel, request.modalities)
         val primaryInCooldown = isProviderInCooldown(primaryProvider)
         val primaryQuotaExhausted = isQuotaExhausted(primaryProvider)
@@ -396,8 +494,8 @@ class ModelRouter(
                     modalities = request.modalities,
                     effectiveProfile = effectiveProfile,
                     estimatedPromptChars = request.estimatedPromptChars,
-                    configuredKeys = configuredKeys,
-                    generalGeminiKey = generalGeminiKey,
+                    configuredKeys = sanitisedKeys,
+                    generalGeminiKey = sanitizedGeminiKey,
                     customEndpoint = customEndpoint,
                     discoveredByProvider = discoveredByProvider,
                     excludedModelIds = setOf(primaryModel.id)
@@ -419,7 +517,7 @@ class ModelRouter(
                 for (fallbackProvider in orderedProviders) {
                     if (fallbackProvider == primaryProvider) continue
                     if (isProviderInCooldown(fallbackProvider)) continue
-                    if (!hasCredentialsFor(fallbackProvider, configuredKeys, generalGeminiKey, customEndpoint)) continue
+                    if (!hasCredentialsFor(fallbackProvider, sanitisedKeys, sanitizedGeminiKey, customEndpoint)) continue
 
                     val discoveredForProvider = discoveredByProvider[fallbackProvider].orEmpty()
                     val fallbackModel = ModelRegistry.bestFallbackModelForProvider(
@@ -539,11 +637,17 @@ class ModelRouter(
         profile: SelectionProfile = SelectionProfile.AUTO,
         estimatedPromptChars: Int = prompt.length
     ): List<FreeAlternativeSummary> {
-        val configuredKeys = settingsRepository.getAllProviderApiKeys().first()
-        val generalGeminiKey = settingsRepository.getApiKey().first()
+        val rawConfiguredKeys = settingsRepository.getAllProviderApiKeys().first()
+        val rawGeneralGeminiKey = settingsRepository.getApiKey().first()
         val customEndpoint = settingsRepository.getCustomOpenAiEndpoint().first()
+        val baseUrls = settingsRepository.getProviderBaseUrls().first()
+        val decryptionErrors = settingsRepository.getDecryptionErrorProviders().first()
         val rawDiscovered = settingsRepository.getDiscoveredModelsByProvider().first()
-        val discoveredByProvider = parseDiscovered(rawDiscovered)
+        val modelCaches = settingsRepository.getProviderModelCaches().first()
+        val activeFingerprints = syncObservedFingerprints(rawConfiguredKeys, rawGeneralGeminiKey, customEndpoint, baseUrls)
+        val configuredKeys = rawConfiguredKeys.filterKeys { it !in decryptionErrors }
+        val generalGeminiKey = if ("gemini" in decryptionErrors) null else rawGeneralGeminiKey
+        val discoveredByProvider = filterVerifiedDiscovered(rawDiscovered, modelCaches, activeFingerprints, clockMillis())
         val effectiveProfile = TaskProfileDetector.resolveProfile(
             requested = profile,
             prompt = prompt,

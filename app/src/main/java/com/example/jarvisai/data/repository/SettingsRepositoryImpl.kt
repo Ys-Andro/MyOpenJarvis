@@ -99,6 +99,10 @@ class SettingsRepositoryImpl(
         return appPreferences.keyDecryptionError
     }
 
+    override fun getDecryptionErrorProviders(): Flow<Map<String, String>> {
+        return appPreferences.decryptionErrorProviders
+    }
+
     override fun getFallbackEnabled(): Flow<Boolean> {
         return appPreferences.fallbackEnabled
     }
@@ -121,6 +125,48 @@ class SettingsRepositoryImpl(
 
     override suspend fun updateDiscoveredModelsForProvider(providerId: String, models: List<String>) {
         appPreferences.updateDiscoveredModelsForProvider(providerId, models)
+    }
+
+    override fun getProviderModelCaches(): Flow<Map<String, com.example.jarvisai.domain.model.ProviderModelCacheEntry>> {
+        return appPreferences.providerModelCaches
+    }
+
+    override suspend fun updateProviderModelCache(
+        providerId: String,
+        models: List<String>,
+        configFingerprint: String?,
+        updatedAtMillis: Long,
+        ttlMillis: Long
+    ) {
+        appPreferences.updateProviderModelCache(providerId, models, configFingerprint, updatedAtMillis, ttlMillis)
+    }
+
+    override suspend fun invalidateProviderCache(providerId: String) {
+        appPreferences.invalidateProviderCache(providerId)
+    }
+
+    override fun getProviderPersistedStates(): Flow<Map<String, com.example.jarvisai.domain.model.ProviderPersistedState>> {
+        return appPreferences.providerPersistedStates
+    }
+
+    override suspend fun updateProviderPersistedState(state: com.example.jarvisai.domain.model.ProviderPersistedState) {
+        appPreferences.updateProviderPersistedState(state)
+    }
+
+    override fun getProviderBaseUrls(): Flow<Map<String, String>> {
+        return appPreferences.providerBaseUrls
+    }
+
+    override suspend fun updateProviderBaseUrl(providerId: String, baseUrl: String) {
+        appPreferences.updateProviderBaseUrl(providerId, baseUrl)
+    }
+
+    override fun getProviderConfigFingerprints(): Flow<Map<String, String>> {
+        return appPreferences.providerConfigFingerprints
+    }
+
+    override suspend fun migrateLegacyCredentialsIfNeeded(): com.example.jarvisai.domain.model.CredentialMigrationReport {
+        return appPreferences.migrateLegacyCredentialsIfNeeded()
     }
 
     override fun getFreeFirstEnabled(): Flow<Boolean> {

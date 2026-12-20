@@ -118,6 +118,10 @@ fun SettingsScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.autoRefreshStaleProvidersIfNeeded()
+    }
+
     var selectedCategory by remember { mutableStateOf(SettingsCategory.ALL) }
 
     var isUserProfileExpanded by remember { mutableStateOf(false) }
@@ -352,6 +356,7 @@ fun SettingsScreen(
                                     )
                                 },
                                 onClearValidation = { provider -> viewModel.clearProviderValidation(provider) },
+                                onRefreshModels = { provider -> viewModel.refreshProviderModels(provider, force = true) },
                                 onToggleFallback = { enabled -> viewModel.setFallbackEnabled(enabled) },
                                 onToggleFallbackProvider = { provId, enabled -> viewModel.toggleFallbackProvider(provId, enabled) },
                                 onMoveFallbackProvider = { provId, dir -> viewModel.moveFallbackProvider(provId, dir) }
